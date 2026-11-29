@@ -30,7 +30,7 @@ jobs:
             - Если открывается `service.bat`, то:
                 - `service.bat` -> `Remove Services`
                 - `service.bat` -> `Run Diagnostics` (если есть ошибки - устраните их) -> в конце Y
-            - Убедитесь, что процесс winws.exe не запущен (выключите его, если запущен)
+            - Убедитесь, что процесс winws2.exe не запущен (выключите его, если запущен)
             - Удалите папку с запретом
             - Перезапустите устройство
             - Скачайте последнюю версию [со страницы релизов](https://github.com/Flowseal/zapret-discord-youtube/releases) (`zapret-discord-youtube-...`)
