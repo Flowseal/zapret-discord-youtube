@@ -6,11 +6,13 @@ $utilsDir = Join-Path $rootDir "utils"
 $resultsDir = Join-Path $utilsDir "test results"
 if (-not (Test-Path $resultsDir)) { New-Item -ItemType Directory -Path $resultsDir | Out-Null }
 
-# Define functions early
+$ipsetListFile = Join-Path $listsDir "ipset-all.txt"
+$ipsetBackupFile = Join-Path $listsDir "ipset-all.test-backup.txt"
+$ipsetFlagFile = Join-Path $rootDir "ipset_switched.flag"
+
 function Get-IpsetStatus {
-    $listFile = Join-Path $listsDir "ipset-all.txt"
-    if (-not (Test-Path $listFile)) { return "none" }
-    $raw = [IO.File]::ReadAllText($listFile)
+    if (-not [IO.File]::Exists($ipsetListFile)) { return "none" }
+    $raw = [IO.File]::ReadAllText($ipsetListFile)
     if ([string]::IsNullOrWhiteSpace($raw)) { return "any" }
     if ($raw -match '203\.0\.113\.113/32') { return "none" }
     return "loaded"
@@ -28,25 +30,25 @@ function Wait-WinwsReady {
     return $false
 }
 
-function Set-IpsetMode {
-    param([string]$mode)
-    $listFile = Join-Path $listsDir "ipset-all.txt"
-    $backupFile = Join-Path $listsDir "ipset-all.test-backup.txt"
-    if ($mode -eq "any") {
-        # Always backup current file (even if none)
-        if (Test-Path $listFile) {
-            Copy-Item $listFile $backupFile -Force
-        } else {
-            # If none, create empty backup
-            "" | Out-File $backupFile -Encoding UTF8
-        }
-        # Make file empty
-        "" | Out-File $listFile -Encoding UTF8
-    } elseif ($mode -eq "restore") {
-        if (Test-Path $backupFile) {
-            Move-Item $backupFile $listFile -Force
-        }
+function Enable-DpiIpset {
+    $ErrorActionPreference = 'Stop'
+    if ([IO.File]::Exists($ipsetListFile)) {
+        [IO.File]::Move($ipsetListFile, $ipsetBackupFile)
+    } else {
+        [IO.File]::WriteAllText($ipsetFlagFile, "missing")
     }
+    [IO.File]::WriteAllText($ipsetListFile, "")
+}
+
+function Restore-IpsetMode {
+    $ErrorActionPreference = 'Stop'
+    if ([IO.File]::Exists($ipsetBackupFile)) {
+        [IO.File]::Delete($ipsetListFile)
+        [IO.File]::Move($ipsetBackupFile, $ipsetListFile)
+    } elseif ([IO.File]::Exists($ipsetFlagFile) -and [IO.File]::ReadAllText($ipsetFlagFile) -eq "missing") {
+        [IO.File]::Delete($ipsetListFile)
+    }
+    [IO.File]::Delete($ipsetFlagFile)
 }
 
 # Pause that tolerates stray keystrokes and non-interactive hosts.
@@ -65,11 +67,7 @@ function Wait-AnyKey {
 }
 
 trap {
-    Write-Host "[ERROR] Script interrupted. Restoring ipset..." -ForegroundColor Red
-    if ($originalIpsetStatus -and $originalIpsetStatus -ne "any") {
-        Set-IpsetMode -mode "restore"
-    }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
+    Write-Host "[ERROR] Script interrupted: $_" -ForegroundColor Red
     Wait-AnyKey
     break
 }
@@ -369,25 +367,6 @@ if (-not (Get-Command "curl.exe" -ErrorAction SilentlyContinue)) {
     Write-Host "[OK] curl.exe found" -ForegroundColor Green
 }
 
-# Check for leftover ipset flag from previous interrupted run
-$ipsetFlagFile = Join-Path $rootDir "ipset_switched.flag"
-if (Test-Path $ipsetFlagFile) {
-    Write-Host "[INFO] Detected leftover ipset switch flag. Restoring ipset..." -ForegroundColor Yellow
-    Set-IpsetMode -mode "restore"
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
-}
-
-# Get original ipset status early
-$originalIpsetStatus = Get-IpsetStatus
-
-# Warn about ipset switching and X button behavior
-if ($originalIpsetStatus -ne "any") {
-    Write-Host "[INFO] Current ipset status: $originalIpsetStatus" -ForegroundColor Cyan
-    Write-Host "[WARNING] Ipset will be switched to 'any' for accurate DPI tests." -ForegroundColor Yellow
-    Write-Host "[WARNING] If you close the window with the X button, ipset will NOT restore immediately." -ForegroundColor Yellow
-    Write-Host "[WARNING] It will be restored automatically on the next script run." -ForegroundColor Yellow
-}
-
 # Check if zapret service installed
 if (Test-ZapretServiceConflict) {
     Write-Host "[ERROR] Windows service 'zapret' is installed" -ForegroundColor Red
@@ -401,6 +380,26 @@ if ($hasErrors) {
     Write-Host "Fix the errors above and rerun." -ForegroundColor Yellow
     Wait-AnyKey -message "Press any key to exit..."
     exit 1
+}
+
+$testMutexCreated = $false
+$testMutex = New-Object Threading.Mutex($true, "Global\zapret-discord-youtube-tests", [ref]$testMutexCreated)
+if (-not $testMutexCreated) {
+    $testMutex.Dispose()
+    Write-Host "[ERROR] Another Zapret test is already running." -ForegroundColor Red
+    Wait-AnyKey
+    exit 1
+}
+
+# IPSet recovery
+if ([IO.File]::Exists($ipsetBackupFile) -or [IO.File]::Exists($ipsetFlagFile)) {
+    Restore-IpsetMode
+    Write-Host "[INFO] Restored ipset from a previous test run." -ForegroundColor DarkGray
+}
+
+$currentIpsetStatus = Get-IpsetStatus
+if ($currentIpsetStatus -ne "any") {
+    Write-Host "[INFO] Current ipset status: $currentIpsetStatus" -ForegroundColor Cyan
 }
 
 $dpiTargets = @()
@@ -701,12 +700,11 @@ Write-Host "                 Mode: $($testType.ToUpper())" -ForegroundColor Cyan
 Write-Host "                 Total configs: $($batFiles.Count.ToString().PadLeft(2))" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
+$restoreIpset = $false
 try {
-    # IPSet setup
-    if (($originalIpsetStatus -ne "any") -and ($testType -eq 'dpi')) {
-        Write-Host "[WARNING] Ipset is in '$originalIpsetStatus' mode. Switching to 'any' for accurate DPI tests..." -ForegroundColor Yellow
-        Set-IpsetMode -mode "any"
-        "" | Out-File -FilePath $ipsetFlagFile -Encoding UTF8
+    if ($testType -eq 'dpi' -and (Get-IpsetStatus) -ne "any") {
+        $restoreIpset = $true
+        Enable-DpiIpset
     }
     $testIpsetStatus = "unknown"
     try { $testIpsetStatus = Get-IpsetStatus } catch { }
@@ -1073,19 +1071,17 @@ try {
     Write-Host "Results saved to $resultFile" -ForegroundColor Green
 
 } catch {
-    Write-Host "[ERROR] An error occurred during tests. Restoring ipset..." -ForegroundColor Red
-    if ($originalIpsetStatus -and $originalIpsetStatus -ne "any") {
-        Set-IpsetMode -mode "restore"
-    }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
+    Write-Host "[ERROR] An error occurred during tests: $_" -ForegroundColor Red
 } finally {
-    Stop-Zapret
-    Restore-WinwsSnapshot -snapshot $originalWinws
-    if ($originalIpsetStatus -ne "any") {
-        Write-Host "[INFO] Restoring original ipset mode..." -ForegroundColor DarkGray
-        Set-IpsetMode -mode "restore"
+    try {
+        Stop-Zapret
+    } finally {
+        if ($restoreIpset) {
+            Restore-IpsetMode
+            Write-Host "[INFO] Restored original ipset mode." -ForegroundColor DarkGray
+        }
+        Restore-WinwsSnapshot -snapshot $originalWinws
     }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
 }
 
     Wait-AnyKey
