@@ -31,28 +31,42 @@ function wssize_first_retry(ctx, desync)
     local dis, track = desync.dis, desync.track
     local tcp = dis.tcp
 
-    if not ctx or not b_ipcache_hostname or not desync.outgoing or not tcp or not track or
-       not track.lua_state or dis.frag or dis.frag_off or
-       find_tcp_option(tcp.options, TCP_KIND_MD5) or
-       find_tcp_option(tcp.options, TCP_KIND_AO) then return end
+    if not ctx or not b_ipcache_hostname or not tcp or not track or
+       not track.lua_state or dis.frag or dis.frag_off then return end
+
+    if not desync.outgoing then
+        instance_cutoff(ctx, false)
+        return
+    end
 
     local state = track.lua_state.wssize_first_retry
+    if state and (state.syn_seen or state.failed) then
+        instance_cutoff(ctx)
+        return
+    end
+
+    local is_syn = bitand(tcp.th_flags, TH_SYN + TH_ACK + TH_RST) == TH_SYN
+    if not is_syn and (desync.l7payload ~= "tls_client_hello" or
+       bitand(tcp.th_flags, TH_SYN + TH_ACK + TH_FIN + TH_RST) ~= TH_ACK or
+       #(dis.payload or "") == 0) then return end
+
+    if find_tcp_option(tcp.options, TCP_KIND_MD5) or
+       find_tcp_option(tcp.options, TCP_KIND_AO) then return end
+
     if not state then
         state = {}
         track.lua_state.wssize_first_retry = state
     end
 
-    if bitand(tcp.th_flags, TH_SYN + TH_ACK + TH_RST) == TH_SYN then
+    if is_syn then
         state.syn_seen = true
+        instance_cutoff(ctx)
         return
     end
 
-    if state.syn_seen or state.failed or desync.l7payload ~= "tls_client_hello" or
-       bitand(tcp.th_flags, TH_SYN + TH_ACK + TH_FIN + TH_RST) ~= TH_ACK or
-       #(dis.payload or "") == 0 then return end
-
     if state.reset_sent and os.time() - state.reset_sent_at >= 2 then
         state.failed = true
+        instance_cutoff(ctx)
         return
     end
 
@@ -67,6 +81,7 @@ function wssize_first_retry(ctx, desync)
 
         if not rawsend_dissect(reset, {ifout = desync.ifin, fwmark = 0}) then
             state.failed = true
+            instance_cutoff(ctx)
             return
         end
 
