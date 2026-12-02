@@ -17,7 +17,6 @@ cd /d %BIN%
 start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,2053,2083,2087,2096,8443,%GameFilterTCP% --wf-udp-out=443,19294-19344,50000-50100,%GameFilterUDP% ^
 
 --wf-tcp-empty=1 --ipcache-hostname=1 ^
---blob=zero4:0x00000000 ^
 
 --lua-init=@"%LUA%blobs.lua" ^
 --lua-init=@"%LUA%zapret-lib.lua" ^
