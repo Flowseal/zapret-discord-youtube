@@ -51,20 +51,16 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,2053,2083,2087,2
 --filter-tcp=2053,2083,2087,2096,8443 ^
 --hostlist-domains=discord.media ^
 --payload=tls_client_hello ^
---lua-desync=tls_client_hello_clone:blob=live_tls:sni_del:sni_first=www.google.com ^
---lua-desync=fake:blob=live_tls:optional:tcp_ts=-600000:ip_id=zero:repeats=5 ^
---lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=3 ^
---lua-desync=fakedsplit:pos=midsld-1:tcp_ts=-600000:ip_id=zero ^
+--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=5 ^
+--lua-desync=fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:nofake4:ip_id=zero:repeats=5 ^
 --new ^
 
 --name="Youtube" ^
 --filter-tcp=443 ^
 --hostlist="%LISTS%list-google.txt" ^
 --payload=tls_client_hello ^
---lua-desync=tls_client_hello_clone:blob=live_tls:sni_del:sni_first=www.google.com ^
---lua-desync=fake:blob=live_tls:optional:tcp_ts=-600000:ip_id=zero:repeats=5 ^
---lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=3 ^
---lua-desync=fakedsplit:pos=1,sld+1,midsld-1:tcp_ts=-600000:ip_id=zero ^
+--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=6 ^
+--lua-desync=fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:seqovl=620:pos=1:nofake4:ip_id=zero:repeats=5 ^
 --new ^
 
 --name="Domain TLS" ^

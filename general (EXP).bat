@@ -70,7 +70,8 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,2053,2083,2087,2
 --hostlist-domains=googlevideo.com ^
 --payload=tls_client_hello ^
 --lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=11 ^
---lua-desync=multidisorder:pos=1,midsld:ip_id=zero ^
+--lua-desync=fake:blob=tls_sferum:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=4 ^
+--lua-desync=multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=717:seqovl_pattern=tls_google2:ip_id=zero ^
 --new ^
 
 --name="Youtube" ^
