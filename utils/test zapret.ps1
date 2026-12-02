@@ -995,7 +995,7 @@ try {
         }
     }
     Write-Host ""
-    Write-Host "Best config: $bestConfig" -ForegroundColor Green
+    Write-Host "Best strategy: $bestConfig" -ForegroundColor Green
     Write-Host ""
 
     # Test report
