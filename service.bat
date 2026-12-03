@@ -1,5 +1,5 @@
 @echo off
-set "LOCAL_VERSION=1.10.4"
+set "LOCAL_VERSION=2.0.0"
 
 :: External commands
 if "%~1"=="status_zapret" (
@@ -90,8 +90,8 @@ echo   :: SETTINGS
 echo      4. Game Filter            [!GameFilterStatus!]
 echo      5. IPSet Filter           [!IPsetStatus!]
 echo      6. Auto-Update Check      [!CheckUpdatesStatus!]
-echo      7. Replace Active Fakes
-echo      8. YouTube WS             [!YoutubeWSMode!]
+echo      7. YouTube WS             [!YoutubeWSMode!]
+echo      8. Replace Active Fakes
 echo.
 echo   :: UPDATES
 echo      9. Update IPSet List
@@ -114,8 +114,8 @@ if "%menu_choice%"=="3" goto service_status
 if "%menu_choice%"=="4" goto game_switch
 if "%menu_choice%"=="5" goto ipset_switch
 if "%menu_choice%"=="6" goto check_updates_switch
-if "%menu_choice%"=="7" goto replace_active_fakes
-if "%menu_choice%"=="8" goto youtube_ws_switch
+if "%menu_choice%"=="7" goto youtube_ws_switch
+if "%menu_choice%"=="8" goto replace_active_fakes
 if "%menu_choice%"=="9" goto ipset_update
 if "%menu_choice%"=="10" goto hosts_update
 if "%menu_choice%"=="11" goto service_check_updates
