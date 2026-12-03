@@ -65,11 +65,8 @@ function Wait-AnyKey {
 }
 
 trap {
-    Write-Host "[ERROR] Script interrupted. Restoring ipset..." -ForegroundColor Red
-    if ($originalIpsetStatus -and $originalIpsetStatus -ne "any") {
-        Set-IpsetMode -mode "restore"
-    }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
+    Write-Host "[ERROR] Script interrupted." -ForegroundColor Red
+
     Wait-AnyKey
     break
 }
@@ -377,16 +374,10 @@ if (Test-Path $ipsetFlagFile) {
     Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
 }
 
-# Get original ipset status early
+# Record the IPSet mode used by the selected application filters.
 $originalIpsetStatus = Get-IpsetStatus
 
-# Warn about ipset switching and X button behavior
-if ($originalIpsetStatus -ne "any") {
-    Write-Host "[INFO] Current ipset status: $originalIpsetStatus" -ForegroundColor Cyan
-    Write-Host "[WARNING] Ipset will be switched to 'any' for accurate DPI tests." -ForegroundColor Yellow
-    Write-Host "[WARNING] If you close the window with the X button, ipset will NOT restore immediately." -ForegroundColor Yellow
-    Write-Host "[WARNING] It will be restored automatically on the next script run." -ForegroundColor Yellow
-}
+Write-Host "[INFO] Current IPSet mode: $originalIpsetStatus" -ForegroundColor Cyan
 
 # Check if zapret service installed
 if (Test-ZapretServiceConflict) {
@@ -702,14 +693,7 @@ Write-Host "                 Total configs: $($batFiles.Count.ToString().PadLeft
 Write-Host "============================================================" -ForegroundColor Cyan
 
 try {
-    # IPSet setup
-    if (($originalIpsetStatus -ne "any") -and ($testType -eq 'dpi')) {
-        Write-Host "[WARNING] Ipset is in '$originalIpsetStatus' mode. Switching to 'any' for accurate DPI tests..." -ForegroundColor Yellow
-        Set-IpsetMode -mode "any"
-        "" | Out-File -FilePath $ipsetFlagFile -Encoding UTF8
-    }
-    $testIpsetStatus = "unknown"
-    try { $testIpsetStatus = Get-IpsetStatus } catch { }
+    $testIpsetStatus = $originalIpsetStatus
     $testStartedAt = [DateTimeOffset]::Now
 
     Write-Host "[WARNING] Tests may take several minutes to complete. Please wait..." -ForegroundColor Yellow
@@ -1077,19 +1061,12 @@ try {
     Write-Host "Results saved to $resultFile" -ForegroundColor Green
 
 } catch {
-    Write-Host "[ERROR] An error occurred during tests. Restoring ipset..." -ForegroundColor Red
-    if ($originalIpsetStatus -and $originalIpsetStatus -ne "any") {
-        Set-IpsetMode -mode "restore"
-    }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
+    Write-Host "[ERROR] An error occurred during tests." -ForegroundColor Red
+
 } finally {
     Stop-Zapret
     Restore-WinwsSnapshot -snapshot $originalWinws
-    if ($originalIpsetStatus -ne "any") {
-        Write-Host "[INFO] Restoring original ipset mode..." -ForegroundColor DarkGray
-        Set-IpsetMode -mode "restore"
-    }
-    Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
+
 }
 
     Wait-AnyKey

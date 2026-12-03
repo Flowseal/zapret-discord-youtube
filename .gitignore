@@ -7,3 +7,7 @@
 
 .vscode/
 /build/
+
+/utils/app-filter.selected
+/utils/app-filter.disabled
+/utils/app-filter.selected.*.tmp

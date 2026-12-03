@@ -9,6 +9,10 @@ call service.bat check_updates
 call service.bat load_game_filter
 call service.bat load_youtube_ws
 call service.bat load_user_lists
+if exist "%~dp0utils\app-filter.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\app-filter.ps1" -Action Launch -Strategy "%~f0"
+    exit /b
+)
 echo:
 
 set "BIN=%~dp0bin\"

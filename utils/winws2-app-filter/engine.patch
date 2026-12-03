@@ -1,0 +1,267 @@
+diff --git a/nfq2/params.h b/nfq2/params.h
+index d7c3432..7fe9e9f 100644
+--- a/nfq2/params.h
++++ b/nfq2/params.h
+@@ -57,6 +57,7 @@ enum log_target { LOG_TARGET_CONSOLE=0, LOG_TARGET_FILE, LOG_TARGET_SYSLOG, LOG_
+ 
+ struct desync_profile
+ {
++	bool filter_app;
+ 	unsigned int n;	// number of the profile
+ 	char *name; // optional malloced name string
+ 	char *cookie; // optional malloced string
+diff --git a/nfq2/params.c b/nfq2/params.c
+index 9cba523..737fdaf 100644
+--- a/nfq2/params.c
++++ b/nfq2/params.c
+@@ -416,6 +416,7 @@ struct desync_profile_list *dp_list_add(struct desync_profile_list_head *head)
+ #define DP_COPY_SIMPLE(v) if (from->b_##v) {to->v=from->v; to->b_##v=true;}
+ bool dp_copy(struct desync_profile *to, const struct desync_profile *from)
+ {
++	to->filter_app |= from->filter_app;
+ 	DP_COPY_SIMPLE(hostlist_auto_fail_threshold)
+ 	DP_COPY_SIMPLE(hostlist_auto_fail_time)
+ 	DP_COPY_SIMPLE(hostlist_auto_retrans_threshold)
+diff --git a/nfq2/desync.c b/nfq2/desync.c
+index 3e89e6c..1a121a9 100644
+--- a/nfq2/desync.c
++++ b/nfq2/desync.c
+@@ -10,6 +10,7 @@
+ #include "hostlist.h"
+ #include "ipset.h"
+ #include "conntrack.h"
++#include "winapp.h"
+ #include "lua.h"
+ 
+ #define PKTDATA_MAXDUMP 32
+@@ -205,6 +206,7 @@ static void packet_debug(bool replay, const struct dissect *dis)
+ // ipr,ipr6 - reverse ip - ip of the other side of communication
+ struct dp_match_data
+ {
++	struct winapp_packet *app;
+ 	const struct in_addr *ip;
+ 	const struct in6_addr *ip6;
+ 	const struct in_addr *ipr;
+@@ -273,6 +275,9 @@ static bool dp_match(
+ 		// target ip does not match
+ 		return false;
+ 
++	if (dp->filter_app && !winapp_allowed(match->app))
++		return false;
++
+ 	// autohostlist profile matching l3/l4/l7 filter always win if we have a hostname. no matter it matches or not.
+ 	if (dp->hostlist_auto && match->hostname)
+ 	{
+@@ -304,7 +309,7 @@ static struct desync_profile *dp_find(
+ 	const struct in_addr *ipr, const struct in6_addr *ipr6,
+ 	uint16_t port, uint8_t icmp_type, uint8_t icmp_code,
+ 	const char *hostname, bool bNoSubdom, t_l7proto l7proto,
+-	const char *ssid, uint32_t fwmark,
++	const char *ssid, uint32_t fwmark, struct winapp_packet *app,
+ 	bool *bCheckDone, bool *bCheckResult, bool *bExcluded)
+ {
+ 	struct desync_profile_list *dpl;
+@@ -313,7 +318,7 @@ static struct desync_profile *dp_find(
+ 		.ip=ip, .ip6=ip6, .ipr=ipr, .ipr6=ipr6,
+ 		.port=port, .icmp_type=icmp_type, .icmp_code=icmp_code,
+ 		.hostname=hostname, .bNoSubdom=bNoSubdom, .l7proto=l7proto,
+-		.ssid=ssid, .fwmark=fwmark,
++		.ssid=ssid, .fwmark=fwmark, .app=app,
+ 		.bCheckDone=bCheckDone, .bCheckResult=bCheckResult, .bExcluded=bExcluded
+ 	};
+ 	if (params.debug)
+@@ -1202,8 +1207,49 @@ static void dp_changed(t_ctrack *ctrack)
+ }
+ 
+ 
++static struct winapp_packet app_packet_for(const struct dissect *dis, const char *ifout)
++{
++	struct winapp_packet packet = {0};
++#ifdef __CYGWIN__
++	bool outbound = ifout && *ifout;
++	packet.tcp = dis->tcp != NULL;
++	packet.ipv6 = dis->ip6 != NULL;
++	if (dis->tcp) {
++		packet.local_port = outbound ? dis->tcp->th_sport : dis->tcp->th_dport;
++		packet.remote_port = outbound ? dis->tcp->th_dport : dis->tcp->th_sport;
++	} else if (dis->udp) {
++		packet.local_port = outbound ? dis->udp->uh_sport : dis->udp->uh_dport;
++		packet.remote_port = outbound ? dis->udp->uh_dport : dis->udp->uh_sport;
++	} else {
++		return packet;
++	}
++	if (packet.ipv6) {
++		packet.local_addr = outbound ? &dis->ip6->ip6_src : &dis->ip6->ip6_dst;
++		packet.remote_addr = outbound ? &dis->ip6->ip6_dst : &dis->ip6->ip6_src;
++	} else {
++		packet.local_addr = outbound ? &dis->ip->ip_src : &dis->ip->ip_dst;
++		packet.remote_addr = outbound ? &dis->ip->ip_dst : &dis->ip->ip_src;
++	}
++#else
++	(void)dis; (void)ifout;
++#endif
++	return packet;
++}
++
++static struct desync_profile *cached_profile(t_ctrack *track, struct winapp_packet *packet)
++{
++	if (track->dp && track->dp->filter_app && !winapp_allowed(packet)) {
++		track->dp = NULL;
++		track->dp_search_complete = false;
++		track->bCheckDone = false;
++		dp_changed(track);
++	}
++	return track->dp;
++}
++
+ struct play_state
+ {
++	struct winapp_packet app;
+ 	const struct dissect *dis;
+ 	struct desync_profile *dp;
+ 	const t_ctrack_positions *tpos;
+@@ -1234,6 +1280,7 @@ static bool play_prolog(
+ 	if (!!dis->ip == !!dis->ip6) return false;
+ 
+ 	ps->dis = dis;
++	ps->app = app_packet_for(dis, ifout);
+ 	ps->tpos = tpos;
+ 	ps->dp = NULL;
+ 	ps->ctrack = ps->ctrack_replay = NULL;
+@@ -1260,12 +1307,12 @@ static bool play_prolog(
+ 		if (ps->ssid) DLOG("found ssid for %s : %s\n", ifname, ps->ssid);
+ #endif
+ 		ps->l7proto = ps->ctrack_replay->l7proto;
+-		ps->dp = ps->ctrack_replay->dp;
++		ps->dp = cached_profile(ps->ctrack_replay, &ps->app);
+ 		if (ps->dp)
+ 			DLOG("using cached desync profile %u (%s)\n", ps->dp->n, PROFILE_NAME(ps->dp));
+ 		else if (!ps->ctrack_replay->dp_search_complete)
+ 		{
+-			ps->dp = ps->ctrack_replay->dp = dp_find(&params.desync_profiles, dis->proto, ps->sdip4, ps->sdip6, NULL, NULL, ps->sdport, 0xFF, 0xFF, ps->ctrack_replay->hostname, ps->ctrack_replay->hostname_is_ip, ps->l7proto, ps->ssid, ps->fwmark, NULL, NULL, NULL);
++			ps->dp = ps->ctrack_replay->dp = dp_find(&params.desync_profiles, dis->proto, ps->sdip4, ps->sdip6, NULL, NULL, ps->sdport, 0xFF, 0xFF, ps->ctrack_replay->hostname, ps->ctrack_replay->hostname_is_ip, ps->l7proto, ps->ssid, ps->fwmark, &ps->app, NULL, NULL, NULL);
+ 			ps->ctrack_replay->dp_search_complete = true;
+ 		}
+ 		if (!ps->dp)
+@@ -1283,7 +1330,7 @@ static bool play_prolog(
+ 			ConntrackPoolPurge(&params.conntrack);
+ 			if (ConntrackPoolFeed(&params.conntrack, dis, &ps->ctrack, &ps->bReverse))
+ 			{
+-				ps->dp = ps->ctrack->dp;
++				ps->dp = cached_profile(ps->ctrack, &ps->app);
+ 				ps->ctrack_replay = ps->ctrack;
+ 			}
+ 		}
+@@ -1313,7 +1360,7 @@ static bool play_prolog(
+ 							DLOG_ERR("strdup(host): out of memory\n");
+ 				}
+ 			}
+-			ps->dp = dp_find(&params.desync_profiles, dis->proto, ps->sdip4, ps->sdip6, NULL, NULL, ps->sdport, 0xFF, 0xFF, hostname, hostname_is_ip, ps->l7proto, ps->ssid, ps->fwmark, NULL, NULL, NULL);
++			ps->dp = dp_find(&params.desync_profiles, dis->proto, ps->sdip4, ps->sdip6, NULL, NULL, ps->sdport, 0xFF, 0xFF, hostname, hostname_is_ip, ps->l7proto, ps->ssid, ps->fwmark, &ps->app, NULL, NULL, NULL);
+ 			if (ps->ctrack)
+ 			{
+ 				ps->ctrack->dp = ps->dp;
+@@ -1401,7 +1448,7 @@ static bool dp_rediscovery(struct play_state *ps)
+ 		ps->dp = dp_find(&params.desync_profiles, ps->dis->proto, ps->sdip4, ps->sdip6, NULL, NULL, ps->sdport, 0xFF, 0xFF,
+ 			ps->ctrack_replay ? ps->ctrack_replay->hostname : ps->bHaveHost ? ps->host : NULL,
+ 			ps->ctrack_replay ? ps->ctrack_replay->hostname_is_ip : bHostIsIp,
+-			ps->l7proto, ps->ssid, ps->fwmark,
++			ps->l7proto, ps->ssid, ps->fwmark, &ps->app,
+ 			&bCheckDone, &bCheckResult, &bCheckExcluded);
+ 		if (ps->ctrack_replay)
+ 		{
+@@ -2058,8 +2105,10 @@ static uint8_t dpi_desync_icmp_packet(
+ 				if (ctrack->dp_search_complete && ctrack->dp)
+ 				{
+ 					// RELATED icmp processed within base connection profile
+-					dp = ctrack->dp;
+-					DLOG("using desync profile %u (%s) from conntrack entry\n", dp->n, PROFILE_NAME(dp));
++					struct winapp_packet related = app_packet_for(&adis, ifin);
++					dp = cached_profile(ctrack, &related);
++					if (dp)
++						DLOG("using desync profile %u (%s) from conntrack entry\n", dp->n, PROFILE_NAME(dp));
+ 				}
+ 			}
+ 			else
+@@ -2105,7 +2154,7 @@ static uint8_t dpi_desync_icmp_packet(
+ 			dis->ip ? &dis->ip->ip_src : NULL, dis->ip6 ? &dis->ip6->ip6_src : NULL,
+ 			0, dis->icmp->icmp_type, dis->icmp->icmp_code,
+ 			hostname, hostname_is_ip,
+-			L7_UNKNOWN, ssid, fwmark, NULL, NULL, NULL);
++			L7_UNKNOWN, ssid, fwmark, NULL, NULL, NULL, NULL);
+ 		if (!dp)
+ 		{
+ 			DLOG("matching desync profile not found\n");
+@@ -2171,7 +2220,7 @@ static uint8_t dpi_desync_ip_packet(
+ 		dis->ip ? &dis->ip->ip_src : NULL, dis->ip6 ? &dis->ip6->ip6_src : NULL,
+ 		0, 0xFF, 0xFF,
+ 		hostname, hostname_is_ip,
+-		L7_UNKNOWN, ssid, fwmark, NULL, NULL, NULL);
++		L7_UNKNOWN, ssid, fwmark, NULL, NULL, NULL, NULL);
+ 	if (!dp)
+ 	{
+ 		DLOG("matching desync profile not found\n");
+diff --git a/nfq2/nfqws.c b/nfq2/nfqws.c
+index 9815678..cf11ba8 100644
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -6,6 +6,7 @@
+ #include "helpers.h"
+ #include "checksum.h"
+ #include "params.h"
++#include "winapp.h"
+ #include "protocol.h"
+ #include "hostlist.h"
+ #include "ipset.h"
+@@ -1894,6 +1895,10 @@ static void exithelp(void)
+ #endif
+ #ifdef __linux__
+ 		" --filter-mark=mark[/mask]\t\t\t\t; filter by fwmark. mark and mask can be decimal or 0xHEX\n"
++#endif
++#ifdef __CYGWIN__
++		" --app-filter-file=<filename>\t\t\t\t; UTF-8 list of Windows executable paths\n"
++		" --filter-app\t\t\t\t\t\t; apply this profile only to selected executables\n"
+ #endif
+ 		" --ipset=<filename>\t\t\t\t\t; ipset include filter (one ip/CIDR per line, ipv4 and ipv6 accepted, gzip supported, multiple ipsets allowed)\n"
+ 		" --ipset-ip=<ip_list>\t\t\t\t\t; comma separated fixed subnet list\n"
+@@ -2050,6 +2055,10 @@ enum opt_indices {
+ #endif
+ #ifdef __linux__
+ 	IDX_FILTER_MARK,
++#endif
++#ifdef __CYGWIN__
++	IDX_FILTER_APP,
++	IDX_APP_FILTER_FILE,
+ #endif
+ 	IDX_IPSET,
+ 	IDX_IPSET_IP,
+@@ -2159,6 +2168,10 @@ static const struct option long_options[] = {
+ #endif
+ #ifdef __linux__
+ 	[IDX_FILTER_MARK] = {"filter-mark", required_argument, 0, 0},
++#endif
++#ifdef __CYGWIN__
++	[IDX_FILTER_APP] = {"filter-app", no_argument, 0, 0},
++	[IDX_APP_FILTER_FILE] = {"app-filter-file", required_argument, 0, 0},
+ #endif
+ 	[IDX_IPSET] = {"ipset", required_argument, 0, 0},
+ 	[IDX_IPSET_IP] = {"ipset-ip", required_argument, 0, 0},
+@@ -2887,6 +2900,18 @@ fmark_err:
+ 			}
+ #endif
+ 
++#ifdef __CYGWIN__
++		case IDX_FILTER_APP:
++			dp->filter_app = true;
++			break;
++		case IDX_APP_FILTER_FILE:
++			if (!winapp_load(optarg))
++			{
++				DLOG_ERR("could not load application paths from '%s'\n", optarg);
++				exit_clean(1);
++			}
++			break;
++#endif
+ 		case IDX_IPSET:
+ 			if (bSkip) break;
+ 			if (!RegisterIpset(dp, false, optarg))

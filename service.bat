@@ -69,6 +69,8 @@ call :youtube_ws_status
 call :check_updates_switch_status
 call :get_strategy_name
 
+set "AppFilterStatus=enabled"
+if exist "%~dp0utils\app-filter.disabled" set "AppFilterStatus=disabled"
 set "menu_choice=null"
 
 echo.
@@ -91,22 +93,23 @@ echo      4. Game Filter            [!GameFilterStatus!]
 echo      5. IPSet Filter           [!IPsetStatus!]
 echo      6. Auto-Update Check      [!CheckUpdatesStatus!]
 echo      7. YouTube WS             [!YoutubeWSMode!]
-echo      8. Replace Active Fakes
+echo      8. Application Filter     [!AppFilterStatus!]
+echo      9. Replace Active Fakes
 echo.
 echo   :: UPDATES
-echo      9. Update IPSet List
-echo      10. Update Hosts File
-echo      11. Check for Updates
+echo      10. Update IPSet List
+echo      11. Update Hosts File
+echo      12. Check for Updates
 echo.
 echo   :: TOOLS
-echo      12. Run Diagnostics
-echo      13. Run Tests
+echo      13. Run Diagnostics
+echo      14. Run Tests
 echo.
 echo   ----------------------------------------
 echo      0. Exit
 echo.
 
-set /p "menu_choice=   Select option (0-13): "
+set /p "menu_choice=   Select option (0-14): "
 
 if "%menu_choice%"=="1" goto service_install
 if "%menu_choice%"=="2" goto service_remove
@@ -115,12 +118,13 @@ if "%menu_choice%"=="4" goto game_switch
 if "%menu_choice%"=="5" goto ipset_switch
 if "%menu_choice%"=="6" goto check_updates_switch
 if "%menu_choice%"=="7" goto youtube_ws_switch
-if "%menu_choice%"=="8" goto replace_active_fakes
-if "%menu_choice%"=="9" goto ipset_update
-if "%menu_choice%"=="10" goto hosts_update
-if "%menu_choice%"=="11" goto service_check_updates
-if "%menu_choice%"=="12" goto service_diagnostics
-if "%menu_choice%"=="13" goto run_tests
+if "%menu_choice%"=="8" goto app_filter_menu
+if "%menu_choice%"=="9" goto replace_active_fakes
+if "%menu_choice%"=="10" goto ipset_update
+if "%menu_choice%"=="11" goto hosts_update
+if "%menu_choice%"=="12" goto service_check_updates
+if "%menu_choice%"=="13" goto service_diagnostics
+if "%menu_choice%"=="14" goto run_tests
 if "%menu_choice%"=="0" exit /b
 goto menu
 
@@ -279,8 +283,19 @@ if not defined selectedFile (
     goto menu
 )
 
-:: Parsing args
 call :youtube_ws_status
+if /i "!selectedFile:~0,7!"=="general" (
+    call :tcp_enable
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\app-filter.ps1" -Action InstallService -Strategy "!selectedFile!"
+    if errorlevel 1 (
+        pause
+        goto menu
+    )
+    set "SRVCNAME=zapret"
+    goto service_start
+)
+
+:: Parsing args
 set "args=--chdir"
 set "capture=0"
 set QUOTE="
@@ -332,6 +347,8 @@ set SRVCNAME=zapret
 net stop %SRVCNAME% >nul 2>&1
 sc delete %SRVCNAME% >nul 2>&1
 sc create %SRVCNAME% binPath= "\"!BIN_PATH!winws2.exe\" !ARGS!" DisplayName= "zapret" start= auto
+
+:service_start
 sc description %SRVCNAME% "Zapret DPI bypass software"
 sc start %SRVCNAME%
 for %%F in ("!file%choice%!") do (
@@ -705,6 +722,12 @@ if /i "!CHOICE!"=="Y" (
 echo:
 
 pause
+goto menu
+
+
+:app_filter_menu
+cls
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\app-filter.ps1" -Action Menu
 goto menu
 
 
