@@ -995,7 +995,7 @@ try {
         }
     }
     Write-Host ""
-    Write-Host "Best config: $bestConfig" -ForegroundColor Green
+    Write-Host "Best strategy: $bestConfig" -ForegroundColor Green
     Write-Host ""
 
     # Test report
@@ -1015,6 +1015,10 @@ try {
         [void]$resultLines.Add("")
     }
 
+    $maxHttpLen = [int]($globalResults | Where-Object { $_.Type -eq 'standard' } |
+        ForEach-Object { $_.Results } | ForEach-Object { ($_.HttpTokens -join ' ').Length } |
+        Measure-Object -Maximum).Maximum
+
     foreach ($res in $globalResults) {
         $config = $res.Config
         $type = $res.Type
@@ -1022,8 +1026,8 @@ try {
         [void]$resultLines.Add("Config: $config (Type: $type)")
         if ($type -eq 'standard') {
             foreach ($targetRes in $results) {
-                $name = $targetRes.Name
-                $http = $targetRes.HttpTokens -join ' '
+                $name = $targetRes.Name.PadRight($maxNameLen)
+                $http = ($targetRes.HttpTokens -join ' ').PadRight($maxHttpLen)
                 $ping = $targetRes.PingResult
                 [void]$resultLines.Add("  $name : $http | Ping: $ping")
             }

@@ -7,6 +7,7 @@ call service.bat status_zapret
 call service.bat check_updates
 call service.bat load_game_filter
 call service.bat load_iface_filter
+call service.bat load_youtube_ws
 call service.bat load_user_lists
 echo:
 
@@ -15,7 +16,9 @@ set "LISTS=%~dp0lists\"
 set "LUA=%~dp0lua\"
 cd /d %BIN%
 
-start "zapret: %~n0" /min "%BIN%winws2.exe" %IfaceFilter% --wf-tcp-out=80,443,2053,2083,2087,2096,8443,%GameFilterTCP% --wf-udp-out=443,19294-19344,50000-50100,%GameFilterUDP% ^
+start "zapret: %~n0" /min "%BIN%winws2.exe" %IfaceFilter% --wf-tcp-out=80,443,2053,2083,2087,2096,8443,%GameFilterTCP% --wf-udp-out=443,19294-19344,50000-50100,%GameFilterUDP% %YoutubeWSOptions% ^
+
+--blob=zero4:0x00000000 ^
 
 --lua-init=@"%LUA%blobs.lua" ^
 --lua-init=@"%LUA%zapret-lib.lua" ^
@@ -30,6 +33,7 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" %IfaceFilter% --wf-tcp-out=80,443,20
 --import=i ^
 --new ^
 
+%YoutubeWSProfile% ^
 --name="Domain Quic" ^
 --filter-udp=443 ^
 --hostlist="%LISTS%list-general.txt"         --hostlist="%LISTS%list-general-user.txt" ^
@@ -59,8 +63,9 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" %IfaceFilter% --wf-tcp-out=80,443,20
 --filter-tcp=443 ^
 --hostlist="%LISTS%list-google.txt" ^
 --payload=tls_client_hello ^
+--lua-desync=fake:blob=zero4:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=11 ^
 --lua-desync=fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6 ^
---lua-desync=multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero ^
+--lua-desync=multisplit:pos=1,sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero ^
 --new ^
 
 --name="Domain TLS" ^

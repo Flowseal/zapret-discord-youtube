@@ -1,5 +1,5 @@
 @echo off
-set "LOCAL_VERSION=1.10.4"
+set "LOCAL_VERSION=2.0.0"
 
 :: External commands
 if "%~1"=="status_zapret" (
@@ -37,6 +37,11 @@ if "%~1"=="update_iface_service" (
     exit /b
 )
 
+if "%~1"=="load_youtube_ws" (
+    call :youtube_ws_status
+    exit /b
+)
+
 if "%~1"=="load_user_lists" (
     call :load_user_lists
     exit /b
@@ -71,6 +76,7 @@ cls
 call :ipset_switch_status
 call :game_switch_status
 call :iface_filter_status
+call :youtube_ws_status
 call :check_updates_switch_status
 call :get_strategy_name
 
@@ -92,26 +98,27 @@ echo      2. Remove Services
 echo      3. Check Status
 echo.
 echo   :: SETTINGS
-echo      4. Game Filter         [!GameFilterStatus!]
-echo      5. IPSet Filter        [!IPsetStatus!]
-echo      6. Auto-Update Check   [!CheckUpdatesStatus!]
-echo      7. Replace active fakes
-echo      8. Interface Filter    [!IfaceFilterStatus!]
+echo      4. Game Filter            [!GameFilterStatus!]
+echo      5. IPSet Filter           [!IPsetStatus!]
+echo      6. Auto-Update Check      [!CheckUpdatesStatus!]
+echo      7. YouTube WS             [!YoutubeWSMode!]
+echo      8. Replace Active Fakes
+echo      9. Interface Filter       [!IfaceFilterStatus!]
 echo.
 echo   :: UPDATES
-echo      9. Update IPSet List
-echo      10. Update Hosts File
-echo      11. Check for Updates
+echo      10. Update IPSet List
+echo      11. Update Hosts File
+echo      12. Check for Updates
 echo.
 echo   :: TOOLS
-echo      12. Run Diagnostics
-echo      13. Run Tests
+echo      13. Run Diagnostics
+echo      14. Run Tests
 echo.
 echo   ----------------------------------------
 echo      0. Exit
 echo.
 
-set /p menu_choice=   Select option (0-13): 
+set /p "menu_choice=   Select option (0-14): "
 
 if "%menu_choice%"=="1" goto service_install
 if "%menu_choice%"=="2" goto service_remove
@@ -119,13 +126,14 @@ if "%menu_choice%"=="3" goto service_status
 if "%menu_choice%"=="4" goto game_switch
 if "%menu_choice%"=="5" goto ipset_switch
 if "%menu_choice%"=="6" goto check_updates_switch
-if "%menu_choice%"=="7" goto replace_active_fakes
-if "%menu_choice%"=="8" goto iface_switch
-if "%menu_choice%"=="9" goto ipset_update
-if "%menu_choice%"=="10" goto hosts_update
-if "%menu_choice%"=="11" goto service_check_updates
-if "%menu_choice%"=="12" goto service_diagnostics
-if "%menu_choice%"=="13" goto run_tests
+if "%menu_choice%"=="7" goto youtube_ws_switch
+if "%menu_choice%"=="8" goto replace_active_fakes
+if "%menu_choice%"=="9" goto iface_switch
+if "%menu_choice%"=="10" goto ipset_update
+if "%menu_choice%"=="11" goto hosts_update
+if "%menu_choice%"=="12" goto service_check_updates
+if "%menu_choice%"=="13" goto service_diagnostics
+if "%menu_choice%"=="14" goto run_tests
 if "%menu_choice%"=="0" exit /b
 goto menu
 
@@ -238,7 +246,6 @@ if !errorlevel!==0 (
 )
 net stop "WinDivert14" >nul 2>&1
 sc delete "WinDivert14" >nul 2>&1
-
 schtasks /delete /f /tn "zapret iface update" >nul 2>&1
 
 pause
@@ -264,13 +271,13 @@ for /f "delims=" %%F in ('powershell -NoProfile -Command "Get-ChildItem -Literal
     set "file!count!=%%F"
 )
 
-echo   0. Exit
+echo   0. Back
 
 echo.
 
 :: Choosing file
 set "choice="
-set /p "choice=Input option (0-!count!, default: 0): "
+set /p "choice=Select option (0-!count!, default: 0): "
 if "!choice!"=="" (
     set "choice=0"
 )
@@ -281,12 +288,14 @@ if "!choice!"=="0" (
 
 set "selectedFile=!file%choice%!"
 if not defined selectedFile (
-    echo Invalid choice, exiting...
+    echo Invalid option. Returning to the main menu.
     pause
     goto menu
 )
 
 :: Parsing args
+call :iface_filter_status
+call :youtube_ws_status
 set "args=--chdir"
 set "capture=0"
 set QUOTE="
@@ -316,6 +325,9 @@ for /f "usebackq tokens=*" %%a in ("!selectedFile!") do (
         set "line=!line:%%GameFilter%%=%GameFilter%!"
         set "line=!line:%%GameFilterTCP%%=%GameFilterTCP%!"
         set "line=!line:%%GameFilterUDP%%=%GameFilterUDP%!"
+        set "line=!line:%%IfaceFilter%%=%IfaceFilter%!"
+        set "line=!line:%%YoutubeWSOptions%%=%YoutubeWSOptions%!"
+        set "line=!line:%%YoutubeWSProfile%%=%YoutubeWSProfile%!"
         set "args=!args! !line!"
     )
 )
@@ -782,7 +794,7 @@ echo   5. Change TCP port range (current: %GameFilterTCPRange%)
 echo   6. Change UDP port range (current: %GameFilterUDPRange%)
 echo   7. Change TCP and UDP port ranges
 echo.
-echo.  0. Exit
+echo   0. Back
 echo.
 set "GameFilterChoice=0"
 set /p "GameFilterChoice=Select option (0-7, default: 0): "
@@ -881,6 +893,75 @@ exit /b
 exit /b
 
 
+:: YOUTUBE WS ===========================
+:youtube_ws_status
+set "YoutubeWSFile=%~dp0utils\youtube_ws.enabled"
+set "YoutubeWSRequestedMode="
+set "YoutubeWSMode="
+set "YoutubeWSModeCount=0"
+set "YoutubeWSOptions="
+set "YoutubeWSProfile="
+
+for /f "tokens=2 delims==" %%A in ('findstr /i /r /x /c:"mode=[a-z][a-z0-9-]*" "%YoutubeWSFile%" 2^>nul') do set "YoutubeWSRequestedMode=%%A"
+if not exist "%YoutubeWSFile%" set "YoutubeWSRequestedMode=ws-disorder"
+
+:: Mode name, ClientHello actions, optional global argument.
+call :youtube_ws_mode disabled
+call :youtube_ws_mode ws-fake "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero" "--blob=gz:0x00000000"
+call :youtube_ws_mode ws-disorder "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"
+call :youtube_ws_mode ws-disorder2 "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"
+
+if not exist "%YoutubeWSFile%" call :save_youtube_ws_settings
+if /i "%YoutubeWSMode%"=="disabled" exit /b 0
+
+:: Both launch paths resolve these Lua files from bin.
+set "YoutubeWSOptions=--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@"..\lua\wssize-compensate.lua" --lua-init=@"..\lua\wssize-retry.lua""
+if defined YoutubeWSExtra set "YoutubeWSOptions=%YoutubeWSOptions% %YoutubeWSExtra%"
+set "YoutubeWSProfile=--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello %YoutubeWSActions% --new"
+exit /b 0
+
+
+:youtube_ws_mode
+set /a YoutubeWSModeCount+=1
+set "YoutubeWSMode%YoutubeWSModeCount%=%~1"
+if /i not "%YoutubeWSRequestedMode%"=="%~1" (
+    if defined YoutubeWSMode exit /b 0
+    if /i not "%~1"=="disabled" exit /b 0
+)
+set "YoutubeWSMode=%~1"
+set "YoutubeWSActions=%~2"
+set "YoutubeWSExtra=%~3"
+exit /b 0
+
+
+:youtube_ws_switch
+cls
+echo.
+echo   YouTube WS [!YoutubeWSMode!]
+echo.
+for /l %%N in (1,1,!YoutubeWSModeCount!) do echo   %%N. !YoutubeWSMode%%N!
+echo   0. Back
+echo.
+set "YoutubeWSChoice="
+set /p "YoutubeWSChoice=Select option (0-!YoutubeWSModeCount!, default: 0): "
+set "YoutubeWSMode="
+for /l %%N in (1,1,!YoutubeWSModeCount!) do if "!YoutubeWSChoice!"=="%%N" set "YoutubeWSMode=!YoutubeWSMode%%N!"
+if not defined YoutubeWSMode goto menu
+call :save_youtube_ws_settings
+if errorlevel 1 (
+    echo Could not save the YouTube WS setting
+) else (
+    echo Restart the strategy or reinstall the service to apply the change
+)
+pause
+goto menu
+
+
+:save_youtube_ws_settings
+> "%YoutubeWSFile%" (echo mode=%YoutubeWSMode%) || exit /b 1
+exit /b 0
+
+
 :: INTERFACE FILTER ==================
 :iface_filter_status
 chcp 437 > nul
@@ -974,7 +1055,7 @@ timeout /t 2 /nobreak >nul
 goto iface_service_update_wait
 
 :iface_service_update_apply
-powershell -NoProfile -Command "$key = 'HKLM:\System\CurrentControlSet\Services\zapret'; $old = (Get-ItemProperty $key).ImagePath; $new = $old -replace ' --wf-iface[ =]\d+', ''; if ($env:IfaceFilter) { $new = $new -replace '(winws\.exe\x22)', ('$1 ' + ($env:IfaceFilter -replace '=', ' ')) }; if ($new -ne $old) { Set-ItemProperty $key ImagePath $new; Restart-Service zapret -Force }"
+powershell -NoProfile -Command "$key = 'HKLM:\System\CurrentControlSet\Services\zapret'; $old = (Get-ItemProperty $key).ImagePath; $new = $old -replace ' --wf-iface[ =]\d+', ''; if ($env:IfaceFilter) { $new = $new -replace '(winws2?\.exe\x22)', ('$1 ' + $env:IfaceFilter) }; if ($new -ne $old) { Set-ItemProperty $key ImagePath $new; Restart-Service zapret -Force }"
 exit /b
 
 
@@ -1072,8 +1153,6 @@ echo Enter the fake type number and the fake file number to replace it with.
 echo Example: 1 4 (replaces Discord UDP with fake file under number 4)
 echo          2 1 (replaces GameFilter UDP with fake file under number 1)
 echo.
-echo Press ENTER or 0 to return.
-echo.
 echo   ----------------------------------------
 echo.
 echo Fake types:
@@ -1082,6 +1161,8 @@ echo   2. GameFilter UDP  (current: !current_game_fake!)
 echo.
 echo Fake files:
 for /l %%N in (1,1,!fake_count!) do echo   %%N. !fake_name%%N!
+echo.
+echo   0. Back (or press Enter)
 echo.
 
 set "replace_choice="
