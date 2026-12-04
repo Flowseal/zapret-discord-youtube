@@ -332,8 +332,19 @@ set SRVCNAME=zapret
 net stop %SRVCNAME% >nul 2>&1
 sc delete %SRVCNAME% >nul 2>&1
 sc create %SRVCNAME% binPath= "\"!BIN_PATH!winws2.exe\" !ARGS!" DisplayName= "zapret" start= auto
+if !errorlevel! neq 0 (
+    call :PrintRed "Failed to create the service (exit code !errorlevel!)"
+    pause
+    goto menu
+)
 sc description %SRVCNAME% "Zapret DPI bypass software"
 sc start %SRVCNAME%
+if !errorlevel! neq 0 (
+    call :PrintRed "The service was created but failed to start (exit code !errorlevel!)"
+    call :PrintYellow "Check Run Diagnostics for conflicting services, then run Install Service again"
+    pause
+    goto menu
+)
 for %%F in ("!file%choice%!") do (
     set "filename=%%~nF"
 )
@@ -1172,10 +1183,11 @@ echo Updating ipset-all...
 if exist "%SystemRoot%\System32\curl.exe" (
     curl --version | find "libcurl/7"
     if !errorlevel!==0 (
-        curl --ssl-no-revoke -L -f -o "%listFile%" "%url%"
+        curl --ssl-no-revoke -L -f -s -S -o "%listFile%" "%url%"
     ) else (
-        curl --ssl-revoke-best-effort -L -f -o "%listFile%" "%url%"
+        curl --ssl-revoke-best-effort -L -f -s -S -o "%listFile%" "%url%"
     )
+    set "updateStatus=!errorlevel!"
 ) else (
     powershell -NoProfile -Command ^
         "$url = '%url%';" ^
@@ -1184,6 +1196,14 @@ if exist "%SystemRoot%\System32\curl.exe" (
         "if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null };" ^
         "$res = Invoke-WebRequest -Uri $url -TimeoutSec 10 -UseBasicParsing;" ^
         "if ($res.StatusCode -eq 200) { $res.Content | Out-File -FilePath $out -Encoding UTF8 } else { exit 1 }"
+    set "updateStatus=!errorlevel!"
+)
+
+if not "!updateStatus!"=="0" (
+    call :PrintRed "Failed to update ipset-all.txt (exit code !updateStatus!)"
+    call :PrintYellow "The previous list is left untouched"
+    pause
+    goto menu
 )
 
 echo Finished
@@ -1206,6 +1226,8 @@ set "cacheBuster=%RANDOM%%RANDOM%%RANDOM%"
 set "requestUrl=%hostsUrl%?t=%cacheBuster%"
 
 echo Checking hosts file...
+
+if exist "%tempFile%" del /f /q "%tempFile%"
 
 if exist "%SystemRoot%\System32\curl.exe" (
     curl -L -s -f -o "%tempFile%" "%requestUrl%"
