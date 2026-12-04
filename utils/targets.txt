@@ -32,3 +32,12 @@ CloudflareDNS1111     = "PING:1.1.1.1"
 CloudflareDNS1001     = "PING:1.0.0.1"
 GoogleDNS8888         = "PING:8.8.8.8"
 GoogleDNS8844         = "PING:8.8.4.4"
+
+### Blocked in RU (verified: DNS ok, TLS handshake hangs until desync)
+Rutor                 = "https://rutor.info"
+TikTok                = "https://tiktok.com"
+WhatsApp              = "https://whatsapp.com"
+Dailymotion           = "https://dailymotion.com"
+TorProject            = "https://torproject.org"
+ProtonVPN             = "https://protonvpn.com"
+LinkedIn              = "https://linkedin.com"
