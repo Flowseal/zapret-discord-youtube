@@ -234,6 +234,8 @@ if !errorlevel!==0 (
 net stop "WinDivert14" >nul 2>&1
 sc delete "WinDivert14" >nul 2>&1
 
+reg delete "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /f >nul 2>&1
+
 pause
 goto menu
 
