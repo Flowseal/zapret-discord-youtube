@@ -225,17 +225,45 @@ if !errorlevel!==0 (
 sc query "WinDivert" >nul 2>&1
 if !errorlevel!==0 (
     net stop "WinDivert"
-
-    sc query "WinDivert" >nul 2>&1
-    if !errorlevel!==0 (
-        sc delete "WinDivert"
-    )
+    call :delete_service_if_present "WinDivert"
 )
-net stop "WinDivert14" >nul 2>&1
-sc delete "WinDivert14" >nul 2>&1
+call :delete_service_if_present "WinDivert14"
+call :delete_service_if_present "WinDivert16"
+call :delete_service_if_present "Monkey64"
+
+:: WinDivert can also load under a random name; report what is left instead of pretending.
+:: sc.exe prints localized headers, so findstr cannot match SERVICE_NAME/STATE on every Windows.
+:: The registry keys are the same everywhere, so enumerate those instead.
+set "leftoverDriver="
+for /f "tokens=*" %%K in ('reg query "HKLM\SYSTEM\CurrentControlSet\Services" 2^>nul ^| findstr /I /C:"Divert" /C:"Monkey"') do (
+    set "leftoverDriver=!leftoverDriver! %%~nxK"
+)
+if defined leftoverDriver (
+    call :PrintYellow "WinDivert-like driver still installed:!leftoverDriver!"
+    call :PrintYellow "Remove it manually: sc stop <name> and sc delete <name>"
+)
+
+reg delete "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /f >nul 2>&1
 
 pause
 goto menu
+
+
+:: Delete a service only if it really exists.
+:: `sc query` returns 0 as long as the SCM answers, so the exit code alone is not enough.
+:: sc.exe prints localized headers, so look for the ASCII state token instead.
+:delete_service_if_present
+sc query "%~1" >nul 2>&1
+if not !errorlevel!==0 exit /b 0
+sc query "%~1" | findstr /C:"RUNNING" /C:"STOPPED" /C:"STOP_PENDING" /C:"START_PENDING" >nul 2>&1
+if not !errorlevel!==0 exit /b 0
+sc delete "%~1" >nul 2>&1
+if !errorlevel!==0 (
+    call :PrintGreen "Service \"%~1\" removed"
+) else (
+    call :PrintYellow "Service \"%~1\" is still marked for deletion, it will disappear after reboot"
+)
+exit /b 0
 
 
 :: INSTALL =============================
@@ -332,8 +360,19 @@ set SRVCNAME=zapret
 net stop %SRVCNAME% >nul 2>&1
 sc delete %SRVCNAME% >nul 2>&1
 sc create %SRVCNAME% binPath= "\"!BIN_PATH!winws2.exe\" !ARGS!" DisplayName= "zapret" start= auto
+if !errorlevel! neq 0 (
+    call :PrintRed "Failed to create the service (exit code !errorlevel!)"
+    pause
+    goto menu
+)
 sc description %SRVCNAME% "Zapret DPI bypass software"
 sc start %SRVCNAME%
+if !errorlevel! neq 0 (
+    call :PrintRed "The service was created but failed to start (exit code !errorlevel!)"
+    call :PrintYellow "Check Run Diagnostics for conflicting services, then run Install Service again"
+    pause
+    goto menu
+)
 for %%F in ("!file%choice%!") do (
     set "filename=%%~nF"
 )
@@ -1172,10 +1211,11 @@ echo Updating ipset-all...
 if exist "%SystemRoot%\System32\curl.exe" (
     curl --version | find "libcurl/7"
     if !errorlevel!==0 (
-        curl --ssl-no-revoke -L -f -o "%listFile%" "%url%"
+        curl --ssl-no-revoke -L -f -s -S -o "%listFile%" "%url%"
     ) else (
-        curl --ssl-revoke-best-effort -L -f -o "%listFile%" "%url%"
+        curl --ssl-revoke-best-effort -L -f -s -S -o "%listFile%" "%url%"
     )
+    set "updateStatus=!errorlevel!"
 ) else (
     powershell -NoProfile -Command ^
         "$url = '%url%';" ^
@@ -1184,6 +1224,14 @@ if exist "%SystemRoot%\System32\curl.exe" (
         "if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null };" ^
         "$res = Invoke-WebRequest -Uri $url -TimeoutSec 10 -UseBasicParsing;" ^
         "if ($res.StatusCode -eq 200) { $res.Content | Out-File -FilePath $out -Encoding UTF8 } else { exit 1 }"
+    set "updateStatus=!errorlevel!"
+)
+
+if not "!updateStatus!"=="0" (
+    call :PrintRed "Failed to update ipset-all.txt (exit code !updateStatus!)"
+    call :PrintYellow "The previous list is left untouched"
+    pause
+    goto menu
 )
 
 echo Finished
@@ -1206,6 +1254,8 @@ set "cacheBuster=%RANDOM%%RANDOM%%RANDOM%"
 set "requestUrl=%hostsUrl%?t=%cacheBuster%"
 
 echo Checking hosts file...
+
+if exist "%tempFile%" del /f /q "%tempFile%"
 
 if exist "%SystemRoot%\System32\curl.exe" (
     curl -L -s -f -o "%tempFile%" "%requestUrl%"
