@@ -35,7 +35,6 @@ GoogleDNS8844         = "PING:8.8.4.4"
 
 ### Blocked in RU (verified: DNS ok, TLS handshake hangs until desync)
 Rutor                 = "https://rutor.info"
-TikTok                = "https://tiktok.com"
 WhatsApp              = "https://whatsapp.com"
 Dailymotion           = "https://dailymotion.com"
 TorProject            = "https://torproject.org"
