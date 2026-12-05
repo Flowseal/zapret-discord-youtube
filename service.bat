@@ -792,11 +792,11 @@ if "%GameFilterChoice%"=="1" (
 ) else if "%GameFilterChoice%"=="4" (
     set "GameFilterMode=udp"
 ) else if "%GameFilterChoice%"=="5" (
-    call :change_game_filter_range tcp
+    call :change_game_filter_range tcp || goto game_switch
 ) else if "%GameFilterChoice%"=="6" (
-    call :change_game_filter_range udp
+    call :change_game_filter_range udp || goto game_switch
 ) else if "%GameFilterChoice%"=="7" (
-    call :change_game_filter_range all
+    call :change_game_filter_range all || goto game_switch
 ) else (
     goto menu
 )
@@ -818,7 +818,7 @@ call :validate_game_filter_range "%GameFilterRangeInput%"
 if not defined ValidatedGameFilterRange (
     call :PrintRed "Invalid input. Please enter valid ports/ranges."
     pause
-    goto game_switch
+    exit /b 1
 )
 
 if /i "%~1"=="tcp" set "GameFilterTCPRange=%ValidatedGameFilterRange%"
@@ -827,7 +827,7 @@ if /i "%~1"=="all" (
     set "GameFilterTCPRange=%ValidatedGameFilterRange%"
     set "GameFilterUDPRange=%ValidatedGameFilterRange%"
 )
-exit /b
+exit /b 0
 
 
 :validate_game_filter_range
