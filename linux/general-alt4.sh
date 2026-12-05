@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# general (ALT4) для Linux (zapret2 / nfqws2). Запуск: sudo bash linux/general-alt4.sh
+set -euo pipefail
+source "$(dirname "$(realpath "$0")")/common.sh"
+start_nft "80,443,2053,2083,2087,2096,8443" "443,19294-19344,50000-50100"
+run \
+  --lua-init=@"$ROOT/lua/blobs.lua" \
+  --lua-init=@"$Z/lua/zapret-lib.lua" \
+  --lua-init=@"$Z/lua/zapret-antidpi.lua" \
+  --blob=zero4:0x00000000 \
+  --template=i \
+  --ipset-exclude="$L/ipset-exclude.txt" --ipset-exclude="$L/ipset-exclude-user.txt" \
+  --new \
+  --template=h \
+  --hostlist-exclude="$L/list-exclude.txt" --hostlist-exclude="$L/list-exclude-user.txt" \
+  --import=i \
+  --new \
+  --name="Domain Quic" \
+  --filter-udp=443 \
+  --hostlist="$L/list-general.txt"         --hostlist="$L/list-general-user.txt" \
+  --import=h \
+  --payload=quic_initial \
+  --lua-desync=fake:blob=quic_google2:repeats=2 \
+  --lua-desync=fake:blob=quic_google3:repeats=1 \
+  --lua-desync=udplen:increment=32:min=1200:max=1300 \
+  --new \
+  --name="Discord Voice" \
+  --filter-udp=19294-19344,50000-50100 \
+  --filter-l7=discord,stun \
+  --payload=discord_ip_discovery,stun \
+  --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=6 \
+  --new \
+  --name="Discord Media" \
+  --filter-tcp=2053,2083,2087,2096,8443 \
+  --hostlist-domains=discord.media \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=multisplit \
+  --new \
+  --name="Youtube" \
+  --filter-tcp=443 \
+  --hostlist="$L/list-google.txt" \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=zero4:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=11 \
+  --lua-desync=fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6 \
+  --lua-desync=multisplit:pos=1,sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero \
+  --new \
+  --name="Domain TLS" \
+  --filter-tcp=80,443 \
+  --hostlist="$L/list-general.txt"         --hostlist="$L/list-general-user.txt" \
+  --import=h \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=stun:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=multisplit \
+  --payload=http_req \
+  --lua-desync=fake:blob=tls_sferum:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=multisplit \
+  --new \
+  --name="IP Quic" \
+  --filter-udp=443 \
+  --ipset="$L/ipset-all.txt" \
+  --import=h \
+  --payload=quic_initial \
+  --lua-desync=fake:blob=quic_google:repeats=6 \
+  --new \
+  --name="IP TLS" \
+  --filter-tcp=80,443,8443 \
+  --ipset="$L/ipset-all.txt" \
+  --import=h \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=stun:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=multisplit \
+  --payload=http_req \
+  --lua-desync=fake:blob=tls_sferum:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6 \
+  --lua-desync=multisplit

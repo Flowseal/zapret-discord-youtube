@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# general (ALT13) для Linux (zapret2 / nfqws2). Запуск: sudo bash linux/general-alt13.sh
+set -euo pipefail
+source "$(dirname "$(realpath "$0")")/common.sh"
+start_nft "80,443,2053,2083,2087,2096,8443" "443,19294-19344,50000-50100"
+run \
+  --lua-init=@"$ROOT/lua/blobs.lua" \
+  --lua-init=@"$Z/lua/zapret-lib.lua" \
+  --lua-init=@"$Z/lua/zapret-antidpi.lua" \
+  --lua-init=@"$ROOT/lua/quic-upgrade.lua" \
+  --blob=zero4:0x00000000 \
+  --template=i \
+  --ipset-exclude="$L/ipset-exclude.txt" --ipset-exclude="$L/ipset-exclude-user.txt" \
+  --new \
+  --template=h \
+  --hostlist-exclude="$L/list-exclude.txt" --hostlist-exclude="$L/list-exclude-user.txt" \
+  --import=i \
+  --new \
+  --name="Domain Quic" \
+  --filter-udp=443 \
+  --hostlist="$L/list-general.txt"         --hostlist="$L/list-general-user.txt" \
+  --import=h \
+  --payload=quic_initial \
+  --lua-desync=fake:blob=quic_google:repeats=5 \
+  --lua-desync=quic_upgrade \
+  --new \
+  --name="Discord Voice" \
+  --filter-udp=19294-19344,50000-50100 \
+  --filter-l7=discord,stun \
+  --payload=discord_ip_discovery,stun \
+  --lua-desync=fake:blob=ACTIVE_DISCORD:repeats=5 \
+  --new \
+  --name="Discord Media" \
+  --filter-tcp=2053,2083,2087,2096,8443 \
+  --hostlist-domains=discord.media \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=tls_google:tcp_ts=-600000:repeats=7 \
+  --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google \
+  --new \
+  --name="Googlevideo" \
+  --filter-tcp=443 \
+  --hostlist-domains=googlevideo.com \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=11 \
+  --lua-desync=fake:blob=tls_sochi_park:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=4 \
+  --lua-desync=multisplit:pos=1,sld+2,midsld+2,endhost-3:seqovl=717:seqovl_pattern=tls_google2:ip_id=zero \
+  --new \
+  --name="Youtube" \
+  --filter-tcp=443 \
+  --hostlist="$L/list-google.txt" \
+  --payload=tls_client_hello \
+  --lua-desync=hostfakesplit:host=www.google.com:midhost=midsld-1:tcp_ts=-600000:ip_id=zero:repeats=4 \
+  --new \
+  --name="Domain TLS" \
+  --filter-tcp=80,443 \
+  --hostlist="$L/list-general.txt"         --hostlist="$L/list-general-user.txt" \
+  --import=h \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5 \
+  --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=5 \
+  --lua-desync=hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5 \
+  --payload=http_req \
+  --lua-desync=fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5 \
+  --lua-desync=hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5 \
+  --new \
+  --name="IP Quic" \
+  --filter-udp=443 \
+  --ipset="$L/ipset-all.txt" \
+  --import=h \
+  --payload=quic_initial \
+  --lua-desync=fake:blob=quic_google:repeats=11 \
+  --new \
+  --name="IP TLS" \
+  --filter-tcp=80,443,8443 \
+  --ipset="$L/ipset-all.txt" \
+  --import=h \
+  --payload=tls_client_hello \
+  --lua-desync=fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5 \
+  --lua-desync=fake:blob=stun2:tcp_ts=-600000:repeats=5 \
+  --lua-desync=hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5 \
+  --payload=http_req \
+  --lua-desync=fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5 \
+  --lua-desync=hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5
