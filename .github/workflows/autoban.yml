@@ -1,0 +1,69 @@
+name: Auto-Ban by Keywords
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-and-ban:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check text and block user
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.ADMIN_PAT }}
+          script: |
+            // 1. Define your banned words (case-insensitive)
+            const bannedWords1 = ['iex'];
+            const bannedWords2 = ['irm'];
+
+            // 2. Extract content and author based on the event
+            const payload = context.payload;
+            const target = payload.comment || payload.issue;
+            const textToCheck = `${target.body || ''}`.toLowerCase();
+            const username = target.user.login;
+
+            // 3. Skip bots or repository owners
+            if (target.user.type === 'Bot' || username === context.repo.owner) {
+              return;
+            }
+
+            // 3.1 Skip contributors and members
+            const allowedUserRoles = ['OWNER', 'MEMBER', 'CONTRIBUTOR'];
+            if (allowedUserRoles.includes(target.author_association)) {
+              return;
+            }
+
+            // 4. Check for matches
+            const hasBannedWord1 = bannedWords1.some(word => {
+              const regex = new RegExp(`\\b${word}\\b`, 'i');
+              return regex.test(textToCheck);
+            });
+
+            const hasBannedWord2 = bannedWords2.some(word => {
+              const regex = new RegExp(`\\b${word}\\b`, 'i');
+              return regex.test(textToCheck);
+            });
+
+            // 5. Act if both words are found
+            if (hasBannedWord1 && hasBannedWord2) {
+              console.log(`Banned word detected from user: ${username}`);
+
+              // Delete the offending comment (optional)
+              if (payload.comment) {
+                await github.rest.issues.deleteComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: payload.comment.id,
+                });
+              }
+
+              // Block the user from the repository or organization
+              await github.rest.users.block({
+                username: username
+              });
+            }
