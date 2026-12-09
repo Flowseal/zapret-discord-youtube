@@ -11,7 +11,23 @@ jobs:
   comment:
     runs-on: ubuntu-latest
     steps:
+      - name: Close issue with a placeholder title
+        id: check-title
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          if [[ "$ISSUE_TITLE" == '[Проблема]' ]]; then
+            gh issue close "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --reason "not planned" \
+              --comment 'В заголовке остался только шаблон `[Проблема]`. Пожалуйста, создайте новый issue и кратко опишите проблему в его заголовке.'
+            echo 'closed=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Comment on new issue
+        if: steps.check-title.outputs.closed != 'true'
         uses: peter-evans/create-or-update-comment@v5
         with:
           issue-number: ${{ github.event.issue.number }}
