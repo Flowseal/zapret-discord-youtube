@@ -1,0 +1,15 @@
+# Generated from pyproject.toml of https://github.com/Flowseal/tg-ws-proxy
+# Used by utils\nepegnik-tgws.bat (platform markers are kept as they are)
+pyperclip==1.9.0
+certifi
+httpx[http2]==0.28.1
+psutil==5.9.8; platform_system == 'Windows' and python_version < '3.9'
+cryptography==41.0.7; platform_system == 'Windows' and python_version < '3.9'
+Pillow==10.4.0; platform_system == 'Windows' and python_version < '3.9'
+psutil==7.0.0; platform_system != 'Windows' or python_version >= '3.9'
+cryptography==46.0.5; platform_system != 'Windows' or python_version >= '3.9'
+Pillow==12.1.1; (platform_system != 'Windows' or python_version >= '3.9') and platform_system != 'Darwin'
+customtkinter==5.2.2
+pystray==0.19.5
+pyobjc-framework-Cocoa>=9.0; platform_system == 'Darwin'
+Pillow==12.1.0; platform_system == 'Darwin'

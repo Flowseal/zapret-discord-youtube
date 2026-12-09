@@ -1,5 +1,9 @@
 @echo off
 set "LOCAL_VERSION=2.0.0"
+set "NEPEGNIK_NAME=NEPEGNIK VERSION"
+set "NEPEGNIK_BUILD=1.0.3"
+set "NEPEGNIK_URL_ZAPRET=https://github.com/Flowseal/zapret-discord-youtube"
+set "NEPEGNIK_URL_TGWS=https://github.com/Flowseal/tg-ws-proxy"
 
 :: External commands
 if "%~1"=="status_zapret" (
@@ -37,6 +41,21 @@ if "%~1"=="load_user_lists" (
     exit /b
 )
 
+if "%~1"=="nepegnik_banner" (
+    call :nepegnik_banner
+    exit /b
+)
+
+if "%~1"=="nepegnik_hosts" (
+    call :nepegnik_hosts_run
+    exit /b
+)
+
+if "%~1"=="nepegnik_tgws" (
+    call :nepegnik_tgws_auto
+    exit /b
+)
+
 if "%1"=="admin" (
     call :check_command chcp
     call :check_command find
@@ -58,7 +77,7 @@ if "%1"=="admin" (
 
 :: MENU ================================
 setlocal EnableDelayedExpansion
-title ZAPRET SERVICE MANAGER v!LOCAL_VERSION!
+title !NEPEGNIK_NAME! !NEPEGNIK_BUILD! - ZAPRET SERVICE MANAGER v!LOCAL_VERSION!
 :menu
 
 cls
@@ -68,10 +87,12 @@ call :game_switch_status
 call :youtube_ws_status
 call :check_updates_switch_status
 call :get_strategy_name
+call :nepegnik_status
 
 set "menu_choice=null"
 
 echo.
+echo   !NEPEGNIK_NAME! !NEPEGNIK_BUILD!
 echo   ZAPRET SERVICE MANAGER v!LOCAL_VERSION!
 echo.  !CurrentStrategy!
 echo   ----------------------------------------
@@ -102,11 +123,18 @@ echo   :: TOOLS
 echo      12. Run Diagnostics
 echo      13. Run Tests
 echo.
+echo   :: NEPEGNIK
+echo      14. Run Strategy Now [standalone]
+echo      15. Hosts IP Substitution [!NepegnikHostsStatus!]
+echo      16. Telegram WS Proxy     [!NepegnikTgwsStatus!]
+echo      17. Speed Check
+echo      18. About and Links
+echo.
 echo   ----------------------------------------
 echo      0. Exit
 echo.
 
-set /p "menu_choice=   Select option (0-13): "
+set /p "menu_choice=   Select option (0-18): "
 
 if "%menu_choice%"=="1" goto service_install
 if "%menu_choice%"=="2" goto service_remove
@@ -121,6 +149,11 @@ if "%menu_choice%"=="10" goto hosts_update
 if "%menu_choice%"=="11" goto service_check_updates
 if "%menu_choice%"=="12" goto service_diagnostics
 if "%menu_choice%"=="13" goto run_tests
+if "%menu_choice%"=="14" goto nepegnik_run_strategy
+if "%menu_choice%"=="15" goto nepegnik_hosts_menu
+if "%menu_choice%"=="16" goto nepegnik_tgws_menu
+if "%menu_choice%"=="17" goto nepegnik_speed
+if "%menu_choice%"=="18" goto nepegnik_about
 if "%menu_choice%"=="0" exit /b
 goto menu
 
@@ -251,7 +284,7 @@ set "LISTS_PATH=%~dp0lists\"
 :: Searching for .bat files in current folder, except files that start with "service"
 echo Pick one of the options:
 set "count=0"
-for /f "delims=" %%F in ('powershell -NoProfile -Command "Get-ChildItem -LiteralPath '.' -Filter '*.bat' | Where-Object { $_.Name -notlike 'service*' } | Sort-Object { [Regex]::Replace($_.Name, '(\d+)', { $args[0].Value.PadLeft(8, '0') }) } | ForEach-Object { $_.Name }"') do (
+for /f "delims=" %%F in ('powershell -NoProfile -Command "Get-ChildItem -LiteralPath '.' -Filter '*.bat' | Where-Object { $_.Name -notlike 'service*' -and $_.Name -notlike 'NEPEGNIK*' } | Sort-Object { [Regex]::Replace($_.Name, '(\d+)', { $args[0].Value.PadLeft(8, '0') }) } | ForEach-Object { $_.Name }"') do (
     set /a count+=1
     echo   !count!. %%F
     set "file!count!=%%F"
@@ -324,6 +357,7 @@ if not !capture!==2 (
 set "ARGS=!args:%QUOTE%=\%QUOTE%!"
 
 :: Creating service with parsed args
+call :nepegnik_hosts_run
 call :tcp_enable
 
 echo Final args: !ARGS!
@@ -1279,6 +1313,225 @@ if %errorLevel% neq 0 (
 echo Starting configuration tests in PowerShell window...
 echo.
 start "" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\test zapret.ps1"
+pause
+goto menu
+
+
+:: NEPEGNIK VERSION ====================
+:: Everything below was added by NEPEGNIK VERSION. Labels used by strategy files
+:: (nepegnik_banner, nepegnik_hosts_run, nepegnik_tgws_auto) must not rely on
+:: delayed expansion because they run before the menu enables it.
+
+:nepegnik_status
+set "NepegnikHostsStatus=disabled"
+if exist "%~dp0utils\nepegnik_hosts.enabled" set "NepegnikHostsStatus=enabled"
+set "NepegnikTgwsStatus=disabled"
+if exist "%~dp0utils\nepegnik_tgws.enabled" set "NepegnikTgwsStatus=enabled"
+exit /b
+
+
+:nepegnik_banner
+echo ==============================================================
+echo   %NEPEGNIK_NAME% %NEPEGNIK_BUILD%
+echo   zapret-discord-youtube : %NEPEGNIK_URL_ZAPRET%
+echo   tg-ws-proxy            : %NEPEGNIK_URL_TGWS%
+echo ==============================================================
+exit /b
+
+
+:nepegnik_hosts_run
+if not exist "%~dp0utils\nepegnik_hosts.enabled" exit /b 0
+if not exist "%~dp0utils\nepegnik-hosts.ps1" exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\nepegnik-hosts.ps1" -Mode update -Quiet
+exit /b 0
+
+
+:nepegnik_tgws_auto
+if not exist "%~dp0utils\nepegnik_tgws.enabled" exit /b 0
+if not exist "%~dp0utils\nepegnik-tgws.bat" exit /b 0
+call "%~dp0utils\nepegnik-tgws.bat" auto
+exit /b 0
+
+
+:: NEPEGNIK: RUN STRATEGY NOW ==========
+:nepegnik_run_strategy
+cls
+chcp 437 > nul
+cd /d "%~dp0"
+
+echo Pick a strategy to start in a separate window:
+set "count=0"
+for /f "delims=" %%F in ('powershell -NoProfile -Command "Get-ChildItem -LiteralPath '.' -Filter '*.bat' | Where-Object { $_.Name -notlike 'service*' -and $_.Name -notlike 'NEPEGNIK*' } | Sort-Object { [Regex]::Replace($_.Name, '(\d+)', { $args[0].Value.PadLeft(8, '0') }) } | ForEach-Object { $_.Name }"') do (
+    set /a count+=1
+    echo   !count!. %%F
+    set "file!count!=%%F"
+)
+echo   0. Back
+echo.
+
+set "choice="
+set /p "choice=Select option (0-!count!, default: 0): "
+if "!choice!"=="" set "choice=0"
+if "!choice!"=="0" goto menu
+echo(!choice!| findstr /r /x /c:"[0-9][0-9]*" > nul || goto menu
+
+set "selectedFile=!file%choice%!"
+if not defined selectedFile (
+    echo Invalid option.
+    pause
+    goto menu
+)
+
+echo Starting "!selectedFile!" in a new window...
+start "" "%~dp0!selectedFile!"
+pause
+goto menu
+
+
+:: NEPEGNIK: HOSTS IP SUBSTITUTION =====
+:nepegnik_hosts_menu
+cls
+call :nepegnik_status
+echo.
+echo   HOSTS IP SUBSTITUTION [!NepegnikHostsStatus!]
+echo   Public sources are listed in lists\hosts-sources.txt
+echo   Only a marked block of the hosts file is managed. A backup is made before every change.
+echo.
+echo      1. Update hosts now
+echo      2. Show status
+echo      3. Remove the NEPEGNIK block from hosts
+echo      4. Toggle auto-update when a strategy starts
+echo      5. Edit the sources list
+echo      6. Edit the protected domains list
+echo      0. Back
+echo.
+set "NepChoice=0"
+set /p "NepChoice=   Select option (0-6, default: 0): "
+if "!NepChoice!"=="1" goto nepegnik_hosts_update
+if "!NepChoice!"=="2" goto nepegnik_hosts_status
+if "!NepChoice!"=="3" goto nepegnik_hosts_remove
+if "!NepChoice!"=="4" goto nepegnik_hosts_toggle
+if "!NepChoice!"=="5" start "" notepad "%~dp0lists\hosts-sources.txt"
+if "!NepChoice!"=="6" start "" notepad "%~dp0lists\hosts-exclude.txt"
+if "!NepChoice!"=="5" goto nepegnik_hosts_menu
+if "!NepChoice!"=="6" goto nepegnik_hosts_menu
+goto menu
+
+:nepegnik_hosts_update
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\nepegnik-hosts.ps1" -Mode update -Force
+pause
+goto nepegnik_hosts_menu
+
+:nepegnik_hosts_status
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\nepegnik-hosts.ps1" -Mode status
+pause
+goto nepegnik_hosts_menu
+
+:nepegnik_hosts_remove
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\nepegnik-hosts.ps1" -Mode remove
+pause
+goto nepegnik_hosts_menu
+
+:nepegnik_hosts_toggle
+if exist "%~dp0utils\nepegnik_hosts.enabled" (
+    del /f /q "%~dp0utils\nepegnik_hosts.enabled"
+) else (
+    echo ENABLED>"%~dp0utils\nepegnik_hosts.enabled"
+)
+goto nepegnik_hosts_menu
+
+
+:: NEPEGNIK: TELEGRAM WS PROXY =========
+:nepegnik_tgws_menu
+cls
+call :nepegnik_status
+echo.
+echo   TELEGRAM WS PROXY [!NepegnikTgwsStatus!]
+echo   Source: !NEPEGNIK_URL_TGWS!
+echo   A local MTProto proxy for Telegram Desktop at 127.0.0.1:1443
+echo.
+echo      1. Set up and start  [uses the bundled official exe; without it needs Python 3.8+]
+echo      2. Start now
+echo      3. Toggle auto-start when a strategy starts
+echo      4. How to connect Telegram Desktop
+echo      5. Check the Telegram WebSocket path
+echo      0. Back
+echo.
+set "NepChoice=0"
+set /p "NepChoice=   Select option (0-5, default: 0): "
+if "!NepChoice!"=="1" goto nepegnik_tgws_setup
+if "!NepChoice!"=="2" goto nepegnik_tgws_start
+if "!NepChoice!"=="3" goto nepegnik_tgws_toggle
+if "!NepChoice!"=="4" goto nepegnik_tgws_help
+if "!NepChoice!"=="5" goto nepegnik_tgws_check
+goto menu
+
+:nepegnik_tgws_setup
+call "%~dp0utils\nepegnik-tgws.bat" setup
+pause
+goto nepegnik_tgws_menu
+
+:nepegnik_tgws_start
+call "%~dp0utils\nepegnik-tgws.bat" start
+pause
+goto nepegnik_tgws_menu
+
+:nepegnik_tgws_check
+call "%~dp0utils\nepegnik-tgws.bat" check
+pause
+goto nepegnik_tgws_menu
+
+:nepegnik_tgws_toggle
+if exist "%~dp0utils\nepegnik_tgws.enabled" (
+    del /f /q "%~dp0utils\nepegnik_tgws.enabled"
+) else (
+    echo ENABLED>"%~dp0utils\nepegnik_tgws.enabled"
+)
+goto nepegnik_tgws_menu
+
+:nepegnik_tgws_help
+cls
+echo.
+echo   Connect Telegram Desktop to the local proxy:
+echo.
+echo   1. Start the proxy. A tray icon appears.
+echo   2. Right-click the icon and choose "Open in Telegram".
+echo      If Telegram does not open, choose "Copy Link", send it to Saved Messages and click it.
+echo   3. Manual setup: Settings - Advanced - Connection type - Proxy - MTProto,
+echo      server 127.0.0.1, port 1443, secret from the proxy settings.
+echo.
+echo   Photos or videos do not load? Open the proxy settings and leave only 4:149.154.167.220
+echo   in the DC to IP field. Details: !NEPEGNIK_URL_TGWS!
+echo.
+echo   Nothing works? Choose "Check the Telegram WebSocket path" in the previous menu.
+echo.
+pause
+goto nepegnik_tgws_menu
+
+
+:: NEPEGNIK: SPEED CHECK ===============
+:nepegnik_speed
+cls
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\nepegnik-speedtest.ps1"
+echo.
+pause
+goto menu
+
+
+:: NEPEGNIK: ABOUT =====================
+:nepegnik_about
+cls
+echo.
+echo   !NEPEGNIK_NAME! !NEPEGNIK_BUILD!
+echo   A combined build of two open source projects by Flowseal:
+echo.
+echo   zapret-discord-youtube : !NEPEGNIK_URL_ZAPRET!
+echo   tg-ws-proxy            : !NEPEGNIK_URL_TGWS!
+echo.
+echo   Based on zapret-discord-youtube v!LOCAL_VERSION!
+echo   Added: hosts IP substitution from public lists, Telegram WS proxy launcher,
+echo          speed check, a wider default domain and IP coverage, a single menu.
+echo.
 pause
 goto menu
 

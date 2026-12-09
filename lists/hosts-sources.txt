@@ -1,0 +1,24 @@
+# NEPEGNIK VERSION - public sources for the hosts "IP substitution".
+#
+# One HTTPS address per line. Lines starting with # are ignored.
+# When several sources map the same domain, the source listed first wins.
+# Every entry is checked before it is used: IPv4 only, no private or loopback
+# addresses, valid host names only, nothing from lists\hosts-exclude.txt,
+# lists\list-exclude.txt and lists\list-exclude-user.txt (banks, government,
+# Microsoft and similar). Names you already put into hosts yourself are kept.
+# Only domains from lists\hosts-scope.txt are used (empty that file to lift the limit).
+#
+# Third-party lists point domains to servers run by other people. TLS stays
+# end-to-end, but those operators can see which services you connect to.
+# Remove a source you do not trust, or switch the whole feature off in the menu.
+
+# Official hosts list of zapret-discord-youtube (the same file its own "Update Hosts File" menu item uses)
+https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/hosts
+
+# Community list of GeoHide DNS (https://github.com/Internet-Helper/GeoHideDNS)
+https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/refs/heads/main/hosts/hosts
+
+# Community list by ImMALWARE (service page: https://info.dns.malw.link/) - disabled.
+# The raw address derived from its GitHub page answered 404 in a real run, so it is not used.
+# If you find the current raw address of that hosts file, put it on a new line below.
+# A source that cannot be downloaded is skipped with a warning and the others still work.
