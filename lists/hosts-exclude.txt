@@ -1,0 +1,49 @@
+# NEPEGNIK VERSION - domains that the hosts block must never redirect.
+# One domain per line; its subdomains are protected as well.
+# lists\list-exclude.txt and lists\list-exclude-user.txt are protected too.
+
+localhost
+
+# Operating system updates, certificates and revocation checks
+microsoft.com
+windowsupdate.com
+windows.com
+windows.net
+live.com
+office.com
+office365.com
+apple.com
+icloud.com
+digicert.com
+letsencrypt.org
+lencr.org
+sectigo.com
+globalsign.com
+pki.goog
+
+# YouTube: the bypass handles it, a third-party proxy would only slow it down
+youtube.com
+youtu.be
+youtube-nocookie.com
+googlevideo.com
+ytimg.com
+ggpht.com
+
+# Payments
+paypal.com
+stripe.com
+visa.com
+mastercard.com
+
+# Package registries and code hosting
+github.com
+githubusercontent.com
+pypi.org
+pythonhosted.org
+npmjs.org
+npmjs.com
+
+# Browsers
+mozilla.org
+mozilla.com
+firefox.com
