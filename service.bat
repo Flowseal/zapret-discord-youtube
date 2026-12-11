@@ -106,6 +106,7 @@ echo   ----------------------------------------
 echo      0. Exit
 echo.
 
+call :flush_console_input
 set /p "menu_choice=   Select option (0-13): "
 
 if "%menu_choice%"=="1" goto service_install
@@ -176,7 +177,7 @@ if !errorlevel!==0 (
     call :PrintRed "Bypass (winws2.exe) is NOT running."
 )
 
-pause
+call :pause_for_key
 goto menu
 
 :test_service
@@ -189,7 +190,7 @@ set "ServiceStatus=%ServiceStatus: =%"
 if "%ServiceStatus%"=="RUNNING" (
     if "%~2"=="soft" (
         echo "%ServiceName%" is ALREADY RUNNING as service, use "service.bat" and choose "Remove Services" first if you want to run standalone bat.
-        pause
+        call :pause_for_key
         exit /b
     ) else (
         echo "%ServiceName%" service is RUNNING.
@@ -211,6 +212,7 @@ chcp 65001 > nul
 set SRVCNAME=zapret
 sc query "!SRVCNAME!" >nul 2>&1
 if !errorlevel!==0 (
+    call :flush_console_input
     net stop %SRVCNAME%
     sc delete %SRVCNAME%
 ) else (
@@ -224,6 +226,7 @@ if !errorlevel!==0 (
 
 sc query "WinDivert" >nul 2>&1
 if !errorlevel!==0 (
+    call :flush_console_input
     net stop "WinDivert"
 
     sc query "WinDivert" >nul 2>&1
@@ -231,10 +234,10 @@ if !errorlevel!==0 (
         sc delete "WinDivert"
     )
 )
-net stop "WinDivert14" >nul 2>&1
+net stop "WinDivert14" >nul 2>&1 <nul
 sc delete "WinDivert14" >nul 2>&1
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -263,6 +266,7 @@ echo.
 
 :: Choosing file
 set "choice="
+call :flush_console_input
 set /p "choice=Select option (0-!count!, default: 0): "
 if "!choice!"=="" (
     set "choice=0"
@@ -275,7 +279,7 @@ if "!choice!"=="0" (
 set "selectedFile=!file%choice%!"
 if not defined selectedFile (
     echo Invalid option. Returning to the main menu.
-    pause
+    call :pause_for_key
     goto menu
 )
 
@@ -318,7 +322,7 @@ for /f "usebackq tokens=*" %%a in ("!selectedFile!") do (
 
 if not !capture!==2 (
     echo Could not read the winws2 command from "!selectedFile!".
-    pause
+    call :pause_for_key
     goto menu
 )
 set "ARGS=!args:%QUOTE%=\%QUOTE%!"
@@ -329,7 +333,7 @@ call :tcp_enable
 echo Final args: !ARGS!
 set SRVCNAME=zapret
 
-net stop %SRVCNAME% >nul 2>&1
+net stop %SRVCNAME% >nul 2>&1 <nul
 sc delete %SRVCNAME% >nul 2>&1
 sc create %SRVCNAME% binPath= "\"!BIN_PATH!winws2.exe\" !ARGS!" DisplayName= "zapret" start= auto
 sc description %SRVCNAME% "Zapret DPI bypass software"
@@ -339,7 +343,7 @@ for %%F in ("!file%choice%!") do (
 )
 reg add "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube /t REG_SZ /d "!filename!" /f
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -359,8 +363,9 @@ for /f "delims=" %%A in ('powershell -NoProfile -Command "(Invoke-WebRequest -Ur
 :: Error handling
 if not defined GITHUB_VERSION (
     echo Warning: failed to fetch the latest version. This warning does not affect the operation of zapret
+    if "%1"=="soft" exit
+    call :flush_console_input
     timeout /T 9
-    if "%1"=="soft" exit 
     goto menu
 )
 
@@ -369,7 +374,7 @@ if "%LOCAL_VERSION%"=="%GITHUB_VERSION%" (
     echo Latest version installed: %LOCAL_VERSION%
     
     if "%1"=="soft" exit 
-    pause
+    call :pause_for_key
     goto menu
 ) 
 
@@ -381,7 +386,7 @@ start "" "%GITHUB_DOWNLOAD_URL%"
 
 
 if "%1"=="soft" exit 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -584,7 +589,7 @@ set "windivert_running=!errorlevel!"
 if !winws_running! neq 0 if !windivert_running!==0 (
     call :PrintYellow "[?] winws2.exe is not running but WinDivert service is active. Attempting to delete WinDivert..."
     
-    net stop "WinDivert" >nul 2>&1
+    net stop "WinDivert" >nul 2>&1 <nul
     sc delete "WinDivert" >nul 2>&1
     sc query "WinDivert" >nul 2>&1
     if !errorlevel!==0 (
@@ -597,7 +602,7 @@ if !winws_running! neq 0 if !windivert_running!==0 (
             sc query "%%s" >nul 2>&1
             if !errorlevel!==0 (
                 call :PrintYellow "[?] Found conflicting service: %%s. Stopping and removing..."
-                net stop "%%s" >nul 2>&1
+                net stop "%%s" >nul 2>&1 <nul
                 sc delete "%%s" >nul 2>&1
                 if !errorlevel!==0 (
                     call :PrintGreen "Successfully removed service: %%s"
@@ -613,7 +618,7 @@ if !winws_running! neq 0 if !windivert_running!==0 (
         ) else (
             call :PrintYellow "[?] Attempting to delete WinDivert again..."
 
-            net stop "WinDivert" >nul 2>&1
+            net stop "WinDivert" >nul 2>&1 <nul
             sc delete "WinDivert" >nul 2>&1
             sc query "WinDivert" >nul 2>&1
             if !errorlevel! neq 0 (
@@ -649,15 +654,11 @@ for %%s in (!conflicting_services!) do (
 if !found_any_conflict!==1 (
     call :PrintRed "[X] Conflicting bypass services found: !found_conflicts!"
     
-    set "CHOICE="
-    set /p "CHOICE=Do you want to remove these conflicting services? (Y/N) (default: N) "
-    if "!CHOICE!"=="" set "CHOICE=N"
-    if "!CHOICE!"=="y" set "CHOICE=Y"
-    
-    if /i "!CHOICE!"=="Y" (
+    call :confirm_action "Do you want to remove these conflicting services? (Y/N) (default: N)"
+    if not errorlevel 1 (
         for %%s in (!found_conflicts!) do (
             call :PrintYellow "Stopping and removing service: %%s"
-            net stop "%%s" >nul 2>&1
+            net stop "%%s" >nul 2>&1 <nul
             sc delete "%%s" >nul 2>&1
             if !errorlevel!==0 (
                 call :PrintGreen "Successfully removed service: %%s"
@@ -666,9 +667,9 @@ if !found_any_conflict!==1 (
             )
         )
 
-        net stop "WinDivert" >nul 2>&1
+        net stop "WinDivert" >nul 2>&1 <nul
         sc delete "WinDivert" >nul 2>&1
-        net stop "WinDivert14" >nul 2>&1
+        net stop "WinDivert14" >nul 2>&1 <nul
         sc delete "WinDivert14" >nul 2>&1
     )
     
@@ -676,12 +677,8 @@ if !found_any_conflict!==1 (
 )
 
 :: Discord cache clearing
-set "CHOICE="
-set /p "CHOICE=Do you want to clear the Discord cache (Stable, PTB, Canary, Development)? (Y/N) (default: Y) "
-if "!CHOICE!"=="" set "CHOICE=Y"
-if "!CHOICE!"=="y" set "CHOICE=Y"
-
-if /i "!CHOICE!"=="Y" (
+call :confirm_action "Do you want to clear the Discord cache (Stable, PTB, Canary, Development)? (Y/N) (default: N)"
+if not errorlevel 1 (
     set "discordFound=0"
     if exist "%APPDATA%\discord\" (
         set "discordFound=1"
@@ -704,7 +701,7 @@ if /i "!CHOICE!"=="Y" (
 )
 echo:
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -780,6 +777,7 @@ echo.
 echo   0. Back
 echo.
 set "GameFilterChoice=0"
+call :flush_console_input
 set /p "GameFilterChoice=Select option (0-7, default: 0): "
 if "%GameFilterChoice%"=="" set "GameFilterChoice=0"
 
@@ -804,7 +802,7 @@ if "%GameFilterChoice%"=="1" (
 echo.
 call :save_game_filter_settings
 call :PrintYellow "Restart the zapret to apply the changes"
-pause
+call :pause_for_key
 goto game_switch
 
 
@@ -813,11 +811,12 @@ set "GameFilterRangeInput="
 
 echo.
 echo Changing ports for %~1 (example: 1024-1934,1936-65535, default: 1024-65535)
+call :flush_console_input
 set /p "GameFilterRangeInput=Enter ports/ranges: "
 call :validate_game_filter_range "%GameFilterRangeInput%"
 if not defined ValidatedGameFilterRange (
     call :PrintRed "Invalid input. Please enter valid ports/ranges."
-    pause
+    call :pause_for_key
     goto game_switch
 )
 
@@ -926,6 +925,7 @@ for /l %%N in (1,1,!YoutubeWSModeCount!) do echo   %%N. !YoutubeWSMode%%N!
 echo   0. Back
 echo.
 set "YoutubeWSChoice="
+call :flush_console_input
 set /p "YoutubeWSChoice=Select option (0-!YoutubeWSModeCount!, default: 0): "
 set "YoutubeWSMode="
 for /l %%N in (1,1,!YoutubeWSModeCount!) do if "!YoutubeWSChoice!"=="%%N" set "YoutubeWSMode=!YoutubeWSMode%%N!"
@@ -936,7 +936,7 @@ if errorlevel 1 (
 ) else (
     echo Restart the strategy or reinstall the service to apply the change
 )
-pause
+call :pause_for_key
 goto menu
 
 
@@ -971,7 +971,7 @@ if not exist "%checkUpdatesFlag%" (
     del /f /q "%checkUpdatesFlag%"
 )
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -991,7 +991,7 @@ set "current_game_fake=(not found)"
 
 if not exist "%BIN_PATH%" (
     echo Error: bin folder not found.
-    pause
+    call :pause_for_key
     goto menu
 )
 
@@ -1012,7 +1012,7 @@ popd
 
 if !fake_count! EQU 0 (
     echo No .bin files were found in the bin folder.
-    pause
+    call :pause_for_key
     goto menu
 )
 
@@ -1040,6 +1040,7 @@ echo   0. Back (or press Enter)
 echo.
 
 set "replace_choice="
+call :flush_console_input
 set /p "replace_choice=Enter choice: "
 if not defined replace_choice goto menu
 if "!replace_choice!"=="0" goto menu
@@ -1058,7 +1059,7 @@ if "!fake_type!"=="1" (
     set "active_file=%BIN_PATH%ACTIVE_GAME_UDP.bin"
 ) else (
     echo Invalid fake type.
-    pause
+    call :pause_for_key
     cls
     goto replace_active_fakes_prompt
 )
@@ -1067,7 +1068,7 @@ set "source_file="
 for /l %%N in (1,1,!fake_count!) do if "%%N"=="!fake_number!" set "source_file=!fake_file%%N!"
 if not defined source_file (
     echo Invalid fake file number.
-    pause
+    call :pause_for_key
     cls
     goto replace_active_fakes_prompt
 )
@@ -1083,7 +1084,7 @@ if errorlevel 1 (
         if "!fake_type!"=="2" set "current_game_fake=!fake_name%%N!"
     )
 )
-pause
+call :pause_for_key
 cls
 goto replace_active_fakes_prompt
 
@@ -1144,13 +1145,13 @@ if "%IPsetStatus%"=="loaded" (
         ren "%backupFile%" "ipset-all.txt"
     ) else (
         echo Error: no backup to restore. Update list from service menu first
-        pause
+        call :pause_for_key
         goto menu
     )
     
 )
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -1188,7 +1189,7 @@ if exist "%SystemRoot%\System32\curl.exe" (
 
 echo Finished
 
-pause
+call :pause_for_key
 goto menu
 
 
@@ -1219,7 +1220,7 @@ if exist "%SystemRoot%\System32\curl.exe" (
 if not exist "%tempFile%" (
     call :PrintRed "Failed to download hosts file from repository"
     call :PrintYellow "Copy hosts file manually from %hostsUrl%"
-    pause
+    call :pause_for_key
     goto menu
 )
 
@@ -1257,7 +1258,7 @@ if "%needsUpdate%"=="1" (
 )
 
 echo:
-pause
+call :pause_for_key
 goto menu
 
 
@@ -1272,14 +1273,14 @@ if %errorLevel% neq 0 (
     echo PowerShell 3.0 or newer is required.
     echo Please upgrade PowerShell and rerun this script.
     echo.
-    pause
+    call :pause_for_key
     goto menu
 )
 
 echo Starting configuration tests in PowerShell window...
 echo.
 start "" powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0utils\test zapret.ps1"
-pause
+call :pause_for_key
 goto menu
 
 
@@ -1288,6 +1289,25 @@ goto menu
 set "CurrentStrategy="
 for /f "tokens=2*" %%A in ('reg query "HKLM\System\CurrentControlSet\Services\zapret" /v zapret-discord-youtube 2^>nul') do set "CurrentStrategy=Strategy: %%B"
 exit /b
+
+
+:flush_console_input
+powershell -NoProfile -NonInteractive -Command "if ([Console]::IsInputRedirected) { exit 1 }; try { $Host.UI.RawUI.FlushInputBuffer() } catch { exit 1 }" >nul 2>&1
+exit /b
+
+:pause_for_key
+call :flush_console_input
+pause
+exit /b
+
+:confirm_action
+setlocal
+set "confirmation="
+call :flush_console_input
+if errorlevel 1 exit /b 1
+set /p "confirmation=%~1 "
+if /i "!confirmation!"=="Y" exit /b 0
+exit /b 1
 
 
 :: Utility functions
@@ -1345,7 +1365,7 @@ where %1 >nul 2>&1
 if %errorLevel% neq 0 (
     echo [ERROR] %1 not found in PATH
     echo Fix your PATH variable with instructions here https://github.com/Flowseal/zapret-discord-youtube/issues/7490
-    pause
+    call :pause_for_key
     exit /b 1
 )
 exit /b 0
@@ -1357,7 +1377,7 @@ if not exist "%~dp0bin\" set "extracted=0"
 
 if "%extracted%"=="0" (
     echo Zapret must be extracted from archive first or bin folder not found for some reason
-    pause
+    call :pause_for_key
     exit
 )
 exit /b 0
