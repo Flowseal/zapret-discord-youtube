@@ -49,14 +49,22 @@ function Set-IpsetMode {
     }
 }
 
+function Clear-PendingConsoleInput {
+    try {
+        if (-not [System.Console]::IsInputRedirected) {
+            $Host.UI.RawUI.FlushInputBuffer()
+        }
+    } catch {}
+}
+
 # Pause that tolerates stray keystrokes and non-interactive hosts.
 # Tests run for minutes, so any key pressed meanwhile stays in the console
 # input buffer and would be swallowed instantly by a bare ReadKey.
 function Wait-AnyKey {
     param([string]$message = "Press any key to close...")
+    Clear-PendingConsoleInput
     Write-Host $message -ForegroundColor Yellow
     try {
-        while ([System.Console]::KeyAvailable) { [void][System.Console]::ReadKey($true) }
         [void][System.Console]::ReadKey($true)
     } catch {
         # No interactive console (stdin redirected): ReadKey throws here
@@ -419,6 +427,7 @@ function Read-TestType {
         Write-Host "Select test type:" -ForegroundColor Cyan
         Write-Host "  [1] Standard tests (HTTP/ping)" -ForegroundColor Gray
         Write-Host "  [2] DPI checkers (TCP 16-20 freeze)" -ForegroundColor Gray
+        Clear-PendingConsoleInput
         $choice = Read-Host "Enter 1 or 2"
         switch ($choice) {
             '1' { return 'standard' }
@@ -435,6 +444,7 @@ function Read-ModeSelection {
         Write-Host "Select test run mode:" -ForegroundColor Cyan
         Write-Host "  [1] All configs" -ForegroundColor Gray
         Write-Host "  [2] Selected configs" -ForegroundColor Gray
+        Clear-PendingConsoleInput
         $choice = Read-Host "Enter 1 or 2"
         switch ($choice) {
             '1' { return 'all' }
@@ -455,6 +465,7 @@ function Read-ConfigSelection {
             Write-Host "  [$idx] $($allFiles[$i].Name)" -ForegroundColor Gray
         }
 
+        Clear-PendingConsoleInput
         $selectionInput = Read-Host "Enter numbers (e.g. 1,3,5) , ranges (e.g. 2-7), or mixed (e.g. 1,5-10,12). '0' for all"
         $trimmed = $selectionInput.Trim()
         
