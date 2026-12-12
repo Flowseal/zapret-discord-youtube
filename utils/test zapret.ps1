@@ -408,7 +408,8 @@ $dpiTargets = @()
 # Config
 $targetDir = $rootDir
 if (-not $targetDir) { $targetDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
-$batFiles = Get-ChildItem -Path $targetDir -Filter "*.bat" | Where-Object { $_.Name -notlike "service*" } | Sort-Object { [Regex]::Replace($_.Name, "(\d+)", { $args[0].Value.PadLeft(8, "0") }) }
+$allBatFiles = Get-ChildItem -Path $targetDir -Filter "*.bat" | Where-Object { $_.Name -notlike "service*" } | Sort-Object { [Regex]::Replace($_.Name, "(\d+)", { $args[0].Value.PadLeft(8, "0") }) }
+$batFiles = $allBatFiles
 
 $globalResults = @()
 
@@ -521,6 +522,7 @@ function Read-ConfigSelection {
 
 while ($true) {
     $globalResults = @()
+    $batFiles = $allBatFiles
 $testType = Read-TestType
 $mode = Read-ModeSelection
 if ($mode -eq 'select') {
@@ -1092,6 +1094,30 @@ try {
     Remove-Item -Path $ipsetFlagFile -ErrorAction SilentlyContinue
 }
 
-    Wait-AnyKey
-    exit
+    Write-Host ""
+    Write-Host "============================================================" -ForegroundColor Cyan
+    Write-Host "  Test run complete." -ForegroundColor Green
+    Write-Host "  Repeat tests? (Y/N) (Default N)" -ForegroundColor Yellow
+    Write-Host "============================================================" -ForegroundColor Cyan
+
+    $repeatChoice = $null
+    while ($true) {
+        try {
+            $repeatChoice = Read-Host "  Enter Y to run again or press Enter to exit"
+        } catch {
+            $repeatChoice = "N"
+        }
+
+        $repeatChoice = $repeatChoice.Trim()
+        if ($repeatChoice -eq "") { $repeatChoice = "N"; break }
+        if ($repeatChoice -imatch '^(y|yes)$') { $repeatChoice = "Y"; break }
+        if ($repeatChoice -imatch '^(n|no)$') { $repeatChoice = "N"; break }
+
+        Write-Host "  Incorrect input. Please try again." -ForegroundColor Yellow
+    }
+
+    if ($repeatChoice -eq "N") {
+        Write-Host "  Exiting." -ForegroundColor DarkGray
+        exit
+    }
 }
