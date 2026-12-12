@@ -12,6 +12,7 @@ local blobs = {
 	quic_steamcomm   = "quic_initial_steamcommunity_com.bin",
 	quic_steamstatic = "quic_initial_steamstatic_com.bin",
 	quic_tencent     = "quic_initial_tencent_com.bin",
+    quic_gosuslugi   = "quic_initial_gosuslugi_ru.bin",
 	quic_google      = "quic_initial_www_google_com.bin",
 	quic_google2     = "quic_initial_www_google_com_2.bin",
 	quic_google3     = "quic_initial_www_google_com_3.bin",
@@ -29,6 +30,7 @@ local blobs = {
 	tls_google2      = "tls_clienthello_www_google_com_2.bin",
 	tls_google3      = "tls_clienthello_www_google_com_3.bin",
 	tls_sferum       = "tls_clienthello_www_sferum_ru.bin",
+    tls_gosuslugi    = "tls_clienthello_gosuslugi_ru.bin",
 }
 
 local folders = { "", "bin/" }
