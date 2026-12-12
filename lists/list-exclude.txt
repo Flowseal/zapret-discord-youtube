@@ -2,7 +2,9 @@ pusher.com
 twitch.tv
 steampowered.com
 steamcommunity.com
+steamcontent.com
 steamusercontent.com
+steamstatic.com
 nvidia.com
 msi.com
 marketplace.visualstudio.com
