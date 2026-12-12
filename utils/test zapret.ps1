@@ -577,6 +577,11 @@ if ($testType -eq 'standard') {
 
     $maxNameLen = ($targetList | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
     if (-not $maxNameLen -or $maxNameLen -lt 10) { $maxNameLen = 10 }
+
+    # Config names are padded with this too, but they can be longer than
+    # any target (e.g. "general (FAKE TLS AUTO ALT4).bat" is 32 chars).
+    $maxConfigNameLen = ($batFiles | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
+    if ($maxConfigNameLen -and $maxConfigNameLen -gt $maxNameLen) { $maxNameLen = $maxConfigNameLen }
 }
 
 # Ensure we have configs to run
@@ -920,6 +925,8 @@ try {
     Write-Host "All tests finished." -ForegroundColor Green
 
     # Analytics
+    # Regular hashtable kept on purpose: iteration order must follow
+    # $configsInTestOrder below. [ordered] would silently ignore it.
     $analytics = @{}
     foreach ($res in $globalResults) {
         if ($res.Type -eq 'standard') {
@@ -973,10 +980,12 @@ try {
     }
 
     # Determine best strategy
+    # Pick from the tested configs in test order; never promote a config
+    # with zero passed checks, and say so explicitly when nothing passed.
     $bestConfig = $null
-    $maxScore = 0
+    $maxScore = -1
     $maxPing = -1
-    foreach ($config in $analytics.Keys) {
+    foreach ($config in $configsInTestOrder) {
         $a = $analytics[$config]
         $score = $a.OK
         $pingScore = 0
@@ -994,8 +1003,17 @@ try {
             }
         }
     }
-    Write-Host ""
-    Write-Host "Best strategy: $bestConfig" -ForegroundColor Green
+    if ($maxScore -gt 0) {
+        Write-Host ""
+        Write-Host "Best strategy: $bestConfig" -ForegroundColor Green
+    } else {
+        Write-Host ""
+        if ($null -eq $bestConfig) {
+            Write-Host "Best strategy: n/a (no configs were tested)" -ForegroundColor Red
+        } else {
+            Write-Host "Best strategy: n/a (no config passed a single check)" -ForegroundColor Red
+        }
+    }
     Write-Host ""
 
     # Test report
@@ -1071,7 +1089,13 @@ try {
         [void]$resultLines.Add($line)
     }
 
-    [void]$resultLines.Add("Best strategy: $bestConfig")
+    if ($maxScore -gt 0) {
+        [void]$resultLines.Add("Best strategy: $bestConfig")
+    } elseif ($null -eq $bestConfig) {
+        [void]$resultLines.Add("Best strategy: n/a (no configs were tested)")
+    } else {
+        [void]$resultLines.Add("Best strategy: n/a (no config passed a single check)")
+    }
     $resultLines | Set-Content $resultFile -Encoding UTF8
 
     Write-Host "Results saved to $resultFile" -ForegroundColor Green
