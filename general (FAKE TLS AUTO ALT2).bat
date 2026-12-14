@@ -8,6 +8,7 @@ call service.bat check_updates
 call service.bat load_game_filter
 call service.bat load_youtube_ws
 call service.bat load_user_lists
+call service.bat nepegnik_banner
 echo:
 
 set "BIN=%~dp0bin\"
@@ -117,3 +118,8 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,2053,2083,2087,2
 --out-range=-n2 ^
 --payload=all ^
 --lua-desync=fake:blob=ACTIVE_GAME:repeats=10:payload=all
+
+:: NEPEGNIK VERSION: hosts IP substitution and Telegram WS proxy, run once the bypass is up
+ping -n 3 127.0.0.1 > nul
+call service.bat nepegnik_hosts
+call service.bat nepegnik_tgws
