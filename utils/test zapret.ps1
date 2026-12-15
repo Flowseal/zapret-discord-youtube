@@ -181,7 +181,8 @@ function Invoke-DpiSuite {
     $payload = New-Object byte[] $RangeBytes
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($payload)
 
-    $payloadFile = New-TemporaryFile
+    # New-TemporaryFile needs PowerShell 5.0; service.bat only requires 3.0
+    $payloadFile = [IO.Path]::GetTempFileName()
     [IO.File]::WriteAllBytes($payloadFile, $payload)
 
     $scriptBlock = {
