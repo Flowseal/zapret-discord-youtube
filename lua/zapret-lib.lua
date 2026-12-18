@@ -99,10 +99,10 @@ function detect_payload_str(ctx, desync)
 	local data = desync.reasm_data or desync.dis.payload
 	local b = data and string.find(data,desync.arg.pattern,1,true)
 	if b then
-		DLOG("detect_payload_str: detected '"..(desync.arg.payload or '?').."'")
+		if b_debug then DLOG("detect_payload_str: detected '"..(desync.arg.payload or '?').."'") end
 		if desync.arg.payload then desync.l7payload = desync.arg.payload end
 	else
-		DLOG("detect_payload_str: not detected '"..(desync.arg.payload or '?').."'")
+		if b_debug then DLOG("detect_payload_str: not detected '"..(desync.arg.payload or '?').."'") end
 		if desync.arg.undetected then desync.l7payload = desync.arg.undetected end
 	end
 end
@@ -114,7 +114,7 @@ function instance_cutoff_shim(ctx, desync, dir)
 	if ctx then
 		instance_cutoff(ctx, dir)
 	elseif not desync.track then
-		DLOG("instance_cutoff_shim: cannot cutoff '"..desync.func_instance.."' because conntrack is absent")
+		if b_debug then DLOG("instance_cutoff_shim: cannot cutoff '"..desync.func_instance.."' because conntrack is absent") end
 	else
 		if not desync.track.lua_state.cutoff_shim then
 			desync.track.lua_state.cutoff_shim = {}
@@ -134,7 +134,7 @@ function instance_cutoff_shim(ctx, desync, dir)
 end
 function cutoff_shim_check(desync)
 	if not desync.track then
-		DLOG("cutoff_shim_check: cannot check '"..desync.func_instance.."' cutoff because conntrack is absent")
+		if b_debug then DLOG("cutoff_shim_check: cannot check '"..desync.func_instance.."' cutoff because conntrack is absent") end
 		return false
 	else
 		local b=desync.track.lua_state.cutoff_shim and
@@ -154,14 +154,17 @@ function apply_arg_prefix(desync)
 	if desync.arg.__prefix_applied then return end
 	for a,v in pairs(desync.arg) do
 		local c = string.sub(v,1,1)
-		if c=='#' then
+		if c=='-' and string.sub(v,2,2)=='#' then
+			local blb = blob(desync,string.sub(v,3))
+			desync.arg[a] = tostring(type(blb)=='string' and -#blb or 0)
+		elseif c=='#' then
 			local blb = blob(desync,string.sub(v,2))
 			desync.arg[a] = tostring(type(blb)=='string' and #blb or 0)
 		elseif c=='%' then
 			desync.arg[a] = blob(desync,string.sub(v,2))
 		elseif c=='\\' then
 			c = string.sub(v,2,2);
-			if c=='#' or c=='%' then
+			if c=='#' or c=='%' or c=='-' and string.sub(v,3,3)=='#' then
 				desync.arg[a] = string.sub(v,2)
 			end
 		end
@@ -178,6 +181,10 @@ function apply_execution_plan(desync, instance)
 	desync.func_instance = instance.func_instance
 	desync.arg = deepcopy(instance.arg)
 	-- no apply_arg_prefix here because it may refer non-existing blobs
+end
+-- extract instance identification and args from desync
+function get_desync_instance_id(desync)
+	return { func = desync.func, func_n = desync.func_n, func_instance = desync.func_instance, arg = deepcopy(desync.arg) }
 end
 -- produce resulting verdict from 2 verdicts
 function verdict_aggregate(v1, v2)
@@ -198,16 +205,16 @@ function verdict_aggregate(v1, v2)
 end
 function plan_instance_execute_preapplied(desync, verdict, instance)
 	if cutoff_shim_check(desync) then
-		DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because of voluntary cutoff")
+		if b_debug then DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because of voluntary cutoff") end
 	elseif not payload_match_filter(desync.l7payload, instance.payload_filter) then
-		DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because payload '"..desync.l7payload.."' does not match filter '"..instance.payload_filter.."'")
+		if b_debug then DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because payload '"..desync.l7payload.."' does not match filter '"..instance.payload_filter.."'") end
 	elseif not pos_check_range(desync, instance.range) then
-		DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because pos "..pos_str(desync,instance.range.from).." "..pos_str(desync,instance.range.to).." is out of range '"..pos_range_str(instance.range).."'")
+		if b_debug then DLOG("plan_instance_execute: not calling '"..desync.func_instance.."' because pos "..pos_str(desync,instance.range.from).." "..pos_str(desync,instance.range.to).." is out of range '"..pos_range_str(instance.range).."'") end
 	else
 		-- condition is satisfied. here blobs must be referenced
 		apply_arg_prefix(desync)
 		desync.arg.__prefix_applied = nil
-		DLOG("plan_instance_execute: calling '"..desync.func_instance.."'")
+		if b_debug then DLOG("plan_instance_execute: calling '"..desync.func_instance.."'") end
 		verdict = verdict_aggregate(verdict,_G[instance.func](nil, desync))
 	end
 	return verdict
@@ -257,7 +264,7 @@ function replay_execution_plan(desync, max)
 		verdict = plan_instance_execute(desync, verdict, instance)
 		n = n + 1
 	end
-	if max and n>=max then
+	if max and n>=max and b_debug then
 		DLOG("replay_execution_plan: reached max instances limit "..max)
 	end
 	return verdict
@@ -338,9 +345,20 @@ function pos_range_str(range)
 	return range.from.mode..range.from.pos..(range.upper_cutoff and '<' or '-')..range.to.mode..range.to.pos
 end
 function pos_str(desync, pos)
-	return pos.mode..pos_get(desync, pos.mode)
+	return pos.mode..(desync and pos_get(desync, pos.mode) or pos.pos)
 end
-
+function pos_parse(spos)
+	local mode = string.sub(spos,1,1)
+	if mode=='x' or mode=='a' then
+		return {mode=mode, pos=0}
+	elseif mode=='b' or mode=='n' or mode=='d' or mode=='s' or mode=='p' then
+		local pos = tonumber(string.sub(spos,2))
+		if pos and pos>=0 then
+			return {mode=mode, pos=math.floor(pos)}
+		end
+	end
+	return nil
+end
 
 -- convert array a to packed string using 'packer' function. only numeric indexes starting from 1, order preserved
 function barray(a, packer)
@@ -946,15 +964,15 @@ function apply_fooling(desync, dis, fooling_options)
 					desync.track.lua_state.autottl_cache[desync.func_instance].autottl = autottl(desync.track.incoming_ttl,attl)
 					if desync.track.lua_state.autottl_cache[desync.func_instance].autottl then
 						desync.track.lua_state.autottl_cache[desync.func_instance].autottl_found = true
-							DLOG("apply_fooling: discovered autottl "..desync.track.lua_state.autottl_cache[desync.func_instance].autottl)
+						if b_debug then DLOG("apply_fooling: discovered autottl "..desync.track.lua_state.autottl_cache[desync.func_instance].autottl) end
 					else
 						DLOG("apply_fooling: could not discover autottl")
 					end
 				elseif desync.track.lua_state.autottl_cache[desync.func_instance].autottl then
-					DLOG("apply_fooling: using cached autottl "..desync.track.lua_state.autottl_cache[desync.func_instance].autottl)
+					if b_debug then DLOG("apply_fooling: using cached autottl "..desync.track.lua_state.autottl_cache[desync.func_instance].autottl) end
 				end
 				ttl=desync.track.lua_state.autottl_cache[desync.func_instance].autottl
-			else
+			elseif b_debug then
 				DLOG("apply_fooling: cannot apply autottl because incoming ttl unknown")
 			end
 		end
@@ -1070,7 +1088,7 @@ function apply_fooling(desync, dis, fooling_options)
 
 	if fooling_options.fool and #fooling_options.fool>0 then
 		if type(_G[fooling_options.fool])=="function" then
-			DLOG("apply_fooling: calling '"..fooling_options.fool.."'")
+			if b_debug then DLOG("apply_fooling: calling '"..fooling_options.fool.."'") end
 			_G[fooling_options.fool](dis, fooling_options)
 		else
 			error("apply_fooling: fool function '"..tostring(fooling_options.fool).."' does not exist")
@@ -1093,10 +1111,10 @@ function apply_ip_id(desync, dis, ipid_options, def)
 		if mode == "seq" then
 			if desync.track and ipid_options.ip_id_conn then
 				dis.ip.ip_id = desync.track.lua_state.ip_id or dis.ip.ip_id
-				desync.track.lua_state.ip_id = dis.ip.ip_id + 1
+				desync.track.lua_state.ip_id = u16add(dis.ip.ip_id,1)
 			else
 				dis.ip.ip_id = desync.ip_id or dis.ip.ip_id
-				desync.ip_id = dis.ip.ip_id + 1
+				desync.ip_id = u16add(dis.ip.ip_id,1)
 			end
 		elseif mode == "zero" then
 			dis.ip.ip_id = 0
@@ -1195,7 +1213,7 @@ end
 
 -- option : ipfrag.ipfrag_disorder - send fragments from last to first
 function rawsend_dissect_ipfrag(dis, options)
-	if options and options.ipfrag and options.ipfrag.ipfrag and not dis.frag then
+	if options and options.ipfrag and options.ipfrag.ipfrag and not dis.frag_off then
 		local frag_func = options.ipfrag.ipfrag=="" and "ipfrag2" or options.ipfrag.ipfrag
 		if type(_G[frag_func]) ~= "function" then
 			error("rawsend_dissect_ipfrag: ipfrag function '"..tostring(frag_func).."' does not exist")
@@ -1210,13 +1228,13 @@ function rawsend_dissect_ipfrag(dis, options)
 		if fragments then
 			if options.ipfrag.ipfrag_disorder then
 				for i=#fragments,1,-1 do
-					DLOG("sending ip fragment "..i)
+					if b_debug then DLOG("sending ip fragment "..i) end
 					-- C function
 					if not rawsend_dissect(fragments[i], options.rawsend, reconstruct_frag) then return false end
 				end
 			else
 				for i, d in ipairs(fragments) do
-					DLOG("sending ip fragment "..i)
+					if b_debug then DLOG("sending ip fragment "..i) end
 					-- C function
 					if not rawsend_dissect(d, options.rawsend, reconstruct_frag) then return false end
 				end
@@ -1241,8 +1259,8 @@ function rawsend_dissect_segmented(desync, dis, mss, options)
 		local extra_len = l3l4_extra_len(discopy)
 		if extra_len >= mss then return false end
 		local max_data = mss - extra_len
-		local urp = dis.tcp.th_urp
-		local oob = bitand(dis.tcp.th_flags, TH_URG)~=0
+		local urp = discopy.tcp.th_urp
+		local oob = bitand(discopy.tcp.th_flags, TH_URG)~=0
 		if #discopy.payload > max_data then
 			local pos=1
 			local len
@@ -1284,7 +1302,7 @@ function rawsend_payload_segmented(desync, payload, seq, options)
 	local dis = (payload or seq and seq~=0) and deepcopy(desync.dis) or desync.dis
 	if payload then dis.payload = payload end
 	if dis.tcp and seq then
-		dis.tcp.th_seq = dis.tcp.th_seq + seq
+		dis.tcp.th_seq = u32add(dis.tcp.th_seq, seq)
 	end
 	return rawsend_dissect_segmented(desync, dis, nil, options)
 end
@@ -1450,19 +1468,19 @@ function wsize_rewrite(dis, arg)
 	local b = false
 	if arg.wsize then
 		local wsize = tonumber(arg.wsize)
-		DLOG("wsize_rewrite: window size "..dis.tcp.th_win.." => "..wsize)
+		if b_debug then DLOG("wsize_rewrite: window size "..dis.tcp.th_win.." => "..wsize) end
 		dis.tcp.th_win = tonumber(arg.wsize)
 		b = true
 	end
 	if arg.scale then
-		local scale = tonumber(arg.scale)
 		local i = find_tcp_option(dis.tcp.options, TCP_KIND_SCALE)
-		if i then
+		if i and #dis.tcp.options[i].data==1 then
+			local scale = tonumber(arg.scale)
 			local oldscale = u8(dis.tcp.options[i].data)
 			if scale>oldscale then
 				DLOG("wsize_rewrite: not increasing scale factor")
 			elseif scale<oldscale then
-				DLOG("wsize_rewrite: scale factor "..oldscale.." => "..scale)
+				if b_debug then DLOG("wsize_rewrite: scale factor "..oldscale.." => "..scale) end
 				dis.tcp.options[i].data = bu8(scale)
 				b = true
 			end
@@ -1538,7 +1556,7 @@ function ipfrag2(dis, ipfrag_options)
 		-- C code constructs unfragmented packet then moves everything after ip header according to ip_off and ip_len
 
 		if (pos+l3)>=plen then
-			DLOG("ipfrag2: ip frag pos "..pos.." exceeds packet length. ipfrag cancelled.")
+			if b_debug then DLOG("ipfrag2: ip frag pos "..pos.." exceeds packet length. ipfrag cancelled.") end
 			return nil
 		end
 
@@ -1566,7 +1584,7 @@ function ipfrag2(dis, ipfrag_options)
 
 		l3 = l3_base_len(dis) + l3extra
 		if (pos+l3)>=plen then
-			DLOG("ipfrag2: ip frag pos "..pos.." exceeds packet length. ipfrag cancelled.")
+			if b_debug then DLOG("ipfrag2: ip frag pos "..pos.." exceeds packet length. ipfrag cancelled.") end
 			return nil
 		end
 
@@ -1613,7 +1631,11 @@ function tls_client_hello_mod(tls, options)
 		else
 			tdis.handshake[TLS_HANDSHAKE_TYPE_CLIENT].dis.ext={}
 		end
-		if not idx_sni then
+		if idx_sni then
+			if not tdis.handshake[TLS_HANDSHAKE_TYPE_CLIENT].dis.ext[idx_sni].dis then
+				tdis.handshake[TLS_HANDSHAKE_TYPE_CLIENT].dis.ext[idx_sni].dis = { list = {} }
+			end
+		else
 			DLOG("tls_client_hello_mod: no SNI extension. adding")
 			table.insert(tdis.handshake[TLS_HANDSHAKE_TYPE_CLIENT].dis.ext, 1, { type = TLS_EXT_SERVER_NAME, dis = { list = {} } } )
 			idx_sni = 1
@@ -1705,13 +1727,14 @@ function gzip_file(filename, data, expected_ratio, level, memlevel, compress_blo
 
 	local gz = gzip_init(nil, level, memlevel)
 	if not gz then
+		f:close()
 		error("gzip_file: stream init error")
 	end
 	local off=1
 	repeat
 		local block_size = #data-off+1
 		if block_size>compress_block_size then block_size=compress_block_size end
-		local comp, eof = gzip_deflate(gz, string.sub(data,off,off+block_size-1), block_size / expected_ratio)
+		local comp, eof = gzip_deflate(gz, string.sub(data,off,off+block_size-1), math.ceil(block_size / expected_ratio))
 		if not comp then
 			f:close()
 			gzip_end(gz)
@@ -1848,40 +1871,47 @@ function http_reconstruct_req(hdis, unixeol)
 end
 
 function dissect_url(url)
-	local p1,pb,pstart,pend
+	local p1,pstart,pend
 	local proto, creds, domain, port, uri
 	p1 = string.find(url,"[^ \t]")
 	if not p1 then return nil end
-	pb = p1
-	pstart,pend = string.find(url,"[a-z]+://",p1)
+	pstart,pend = string.find(url,"^[a-zA-Z][a-zA-Z0-9+.-]*://",p1)
 	if pend then
-		proto = string.sub(url,pstart,pend-3)
+		-- scheme present : http://...
+		proto = string.lower(string.sub(url,pstart,pend-3))
 		p1 = pend+1
+	else
+		-- no scheme. everything is URI
+		return { uri = string.sub(url,p1) }
 	end
-	pstart,pend = string.find(url,"[@/]",p1)
+	pstart,pend = string.find(url,"[@/?#]",p1)
 	if pend and string.sub(url,pstart,pend)=='@' then
 		creds = string.sub(url,p1,pend-1)
 		p1 = pend+1
+		pstart,pend = string.find(url,"[/?#]",p1)
 	end
-	pstart,pend = string.find(url,"[/?#]",p1)
 	if pend then
-		if pend==pb then
-			uri = string.sub(url,pb)
-		else
-			uri = string.sub(url,pend)
-			domain = string.sub(url,p1,pend-1)
-		end
+		uri = string.sub(url,pend)
+		domain = string.sub(url,p1,pend-1)
 	else
-		if proto then
-			domain = string.sub(url,p1)
-		else
-			uri = string.sub(url,p1)
-		end
+		domain = string.sub(url,p1)
 	end
 	if domain then
-		pstart,pend = string.find(domain,':',1,true)
-		if pend then
-			port = string.sub(domain, pend+1)
+		if string.sub(domain,1,1)=='[' then
+			-- ipv6 literal with possible port [2a05:3910::82:1]:581
+			pstart = string.find(domain,']',2,true)
+			if pstart then
+				if pstart<#domain and string.sub(domain,pstart+1,pstart+1)==':' then
+					pstart = pstart+1
+				else
+					pstart = nil
+				end
+			end
+		else
+			pstart = string.find(domain,':',1,true)
+		end
+		if pstart then
+			port = string.sub(domain, pstart+1)
 			domain = string.sub(domain, 1, pstart-1)
 		end
 	end
@@ -2313,7 +2343,7 @@ end
 
 -- dissect tls extension
 -- create dis tables inside ext for supported exts. leave 'data' as is for unsupported exts
-function tls_dissect_ext(ext)
+function tls_dissect_ext(ext, typ)
 	local function len16_header()
 		local left, len, off
 		left = #ext.data
@@ -2370,7 +2400,26 @@ function tls_dissect_ext(ext)
 			left = left - 1 - len
 			off = off + 1 + len
 		end
-	elseif ext.type==TLS_EXT_SUPPORTED_VERSIONS or ext.type==TLS_EXT_COMPRESS_CERTIFICATE then
+	elseif ext.type==TLS_EXT_SUPPORTED_VERSIONS then
+		if typ==TLS_HANDSHAKE_TYPE_CLIENT then
+			left, off = len8_header()
+			if not left then return end
+			dis.list = {}
+			for i=1,left/2 do
+				dis.list[#dis.list+1] = u16(ext.data,off)
+				left = left - 2
+				off = off + 2
+			end
+		elseif typ==TLS_HANDSHAKE_TYPE_SERVER then
+			if #ext.data==2 then
+				dis.version = u16(ext.data)
+			else
+				dis = nil
+			end
+		else
+			dis = nil
+		end
+	elseif ext.type==TLS_EXT_COMPRESS_CERTIFICATE then
 		left, off = len8_header()
 		if not left then return end
 		dis.list = {}
@@ -2398,15 +2447,25 @@ function tls_dissect_ext(ext)
 			off = off + 1
 		end
 	elseif ext.type==TLS_EXT_KEY_SHARE then
-		left, off = len16_header()
-		if not left then return end
-		dis.list = {}
-		while left>=4 do
-			len = u16(ext.data, off + 2)
-			if (len+4)>left then return end
-			dis.list[#dis.list+1] = { group = u16(ext.data, off) , kex = string.sub(ext.data, off+4, off+4+len-1) }
-			left = left - 4 - len
-			off = off + 4 + len
+		if typ==TLS_HANDSHAKE_TYPE_CLIENT then
+			left, off = len16_header()
+			if not left then return end
+			dis.list = {}
+			while left>=4 do
+				len = u16(ext.data, off + 2)
+				if (len+4)>left then return end
+				dis.list[#dis.list+1] = { group = u16(ext.data, off) , kex = string.sub(ext.data, off+4, off+4+len-1) }
+				left = left - 4 - len
+				off = off + 4 + len
+			end
+		elseif typ==TLS_HANDSHAKE_TYPE_SERVER then
+			if #ext.data<4 then return end
+			dis.group = u16(ext.data)
+			len = u16(ext.data, 3)
+			if (len+4)>#ext.data then return end
+			dis.kex = string.sub(ext.data,5)
+		else
+			dis = nil
 		end
 	elseif ext.type==TLS_EXT_QUIC_TRANSPORT_PARAMETERS then
 		left, off = len16_header()
@@ -2508,8 +2567,11 @@ function tls_dissect_handshake(handshake, partialOK)
 				left = left - 1
 			end
 
+			if left==0 then return true end -- no extensions
+
 			-- tls extensions
 			if left<2 then return partialOK end
+
 			local extlen = u16(handshake.data, off)
 			if left<(2+extlen) and not partialOK then return false end
 			off = off + 2
@@ -2528,7 +2590,7 @@ function tls_dissect_handshake(handshake, partialOK)
 				end
 				local typ = u16(handshake.data, off)
 				handshake.dis.ext[#handshake.dis.ext+1] = { type = typ, name = tostring(TLS_HELLO_EXT_NAMES[typ]), data = string.sub(handshake.data, off+4, off+4+len-1) }
-				tls_dissect_ext(handshake.dis.ext[#handshake.dis.ext])
+				tls_dissect_ext(handshake.dis.ext[#handshake.dis.ext], handshake.dis.type)
 				left = left - 4 - len
 				off = off + 4 + len
 			end
@@ -2560,21 +2622,25 @@ function tls_dissect(tls, offset, partialOK)
 		tdis.rec[#tdis.rec+1] = { type = typ, name = tostring(TLS_RECORD_TYPE_NAMES[typ]), len = len, ver = u16(tls, off+1), encrypted = encrypted, data = string.sub(tls, off+5, off+5+len-1) }
 		if typ==TLS_RECORD_TYPE_CHANGE_CIPHER_SPEC then
 			encrypted = true
-		elseif typ==TLS_RECORD_TYPE_HANDSHAKE and not encrypted then
-			-- need 4 bytes for handshake type and 24-bit length
-			if (#tls-off+1)<9 then
+		elseif typ==TLS_RECORD_TYPE_HANDSHAKE and not encrypted and len>0 then
+			if (#tls-off+1)<(len+5) then
 				if not partialOK then return end
-				break
+				if (#tls-off+1)<6 then break end
 			end
 			local htyp = tls_handshake_type(tls, off + 5)
 			tdis.rec[#tdis.rec].htype = htyp
+			tdis.rec[#tdis.rec].not_first = false
 			if not tdis.handshake then tdis.handshake = {} end
-			local hlen = tls_handshake_len(tls, off + 5)
 			tdis.handshake[htyp] = { type = htyp, name = TLS_HANDSHAKE_TYPE_NAMES[htyp], data = "" }
+			local hlen
 			-- reasm handshake if required
 			while true do
 				tdis.handshake[htyp].data = tdis.handshake[htyp].data .. string.sub(tls, off + 5, off + 5 + len - 1)
-				if #tdis.handshake[htyp].data >= hlen then
+				if not hlen and #tdis.handshake[htyp].data>=4 then
+					-- discovered hlen
+					hlen = tls_handshake_len(tdis.handshake[htyp].data)
+				end
+				if hlen and #tdis.handshake[htyp].data >= hlen then
 					-- reasm complete
 					break
 				end
@@ -2619,7 +2685,16 @@ function tls_reconstruct_ext(ext)
 		elseif ext.type==TLS_EXT_ALPN then
 			ext.data = barray(ext.dis.list, function(a) return bu8(#a) .. a end)
 			ext.data = bu16(#ext.data) .. ext.data
-		elseif ext.type==TLS_EXT_SUPPORTED_VERSIONS or ext.type==TLS_EXT_COMPRESS_CERTIFICATE then
+		elseif ext.type==TLS_EXT_SUPPORTED_VERSIONS then
+			if ext.dis.list then
+				-- client hello
+				ext.data = barray(ext.dis.list, bu16)
+				ext.data = bu8(#ext.data) .. ext.data
+			elseif ext.dis.version then
+				-- server hello
+				ext.data = bu16(ext.dis.version)
+			end
+		elseif ext.type==TLS_EXT_COMPRESS_CERTIFICATE then
 			ext.data = barray(ext.dis.list, bu16)
 			ext.data = bu8(#ext.data) .. ext.data
 		elseif ext.type==TLS_EXT_SIGNATURE_ALGORITHMS or ext.type==TLS_EXT_DELEGATED_CREDENTIALS or ext.type==TLS_EXT_SUPPORTED_GROUPS then
@@ -2629,15 +2704,19 @@ function tls_reconstruct_ext(ext)
 			ext.data = barray(ext.dis.list, bu8)
 			ext.data = bu8(#ext.data) .. ext.data
 		elseif ext.type==TLS_EXT_KEY_SHARE then
-			ext.data = barray(ext.dis.list, function(a) return bu16(a.group) .. bu16(#a.kex) .. a.kex end)
-			ext.data = bu16(#ext.data) .. ext.data
+			if ext.dis.list then
+				-- client hello
+				ext.data = barray(ext.dis.list, function(a) return bu16(a.group) .. bu16(#a.kex) .. a.kex end)
+				ext.data = bu16(#ext.data) .. ext.data
+			elseif ext.dis.group and ext.dis.kex then
+				-- server hello
+				ext.data = bu16(ext.dis.group)..bu16(#ext.dis.kex)..ext.dis.kex
+			end
 		elseif ext.type==TLS_EXT_QUIC_TRANSPORT_PARAMETERS then
 			ext.data = barray(ext.dis.list, function(a) return bu16(a.type) .. bu16(#a.data) .. a.data end)
 			ext.data = bu16(#ext.data) .. ext.data
 		elseif ext.type==TLS_EXT_QUIC_TRANSPORT_PARAMETERS_V1 then
 			ext.data = barray(ext.dis.list, function(a) return bquic_tvb(a.type) .. bquic_tvb(#a.data) .. a.data end)
-		else
-			ext.data=nil
 		end
 	end
 
