@@ -33,8 +33,10 @@ if "%~1"=="load_youtube_ws" (
 )
 
 if "%~1"=="load_user_lists" (
+    set "AppProfiles="
     call :load_user_lists
-    exit /b
+    if errorlevel 1 exit /b 1
+    exit /b 0
 )
 
 if "%1"=="admin" (
@@ -44,6 +46,7 @@ if "%1"=="admin" (
     call :check_command netsh
     
     call :load_user_lists
+    if errorlevel 1 pause
 
     echo Started with admin rights
 ) else (
@@ -64,6 +67,7 @@ title ZAPRET SERVICE MANAGER v!LOCAL_VERSION!
 cls
 
 call :ipset_switch_status
+call :app_filter_status
 call :game_switch_status
 call :youtube_ws_status
 call :check_updates_switch_status
@@ -89,38 +93,40 @@ echo.
 echo   :: SETTINGS
 echo      4. Game Filter            [!GameFilterStatus!]
 echo      5. IPSet Filter           [!IPsetStatus!]
-echo      6. Auto-Update Check      [!CheckUpdatesStatus!]
-echo      7. YouTube WS             [!YoutubeWSMode!]
-echo      8. Replace Active Fakes
+echo      6. App Filter             [!AppFilterMode!]
+echo      7. Auto-Update Check      [!CheckUpdatesStatus!]
+echo      8. YouTube WS             [!YoutubeWSMode!]
+echo      9. Replace Active Fakes
 echo.
 echo   :: UPDATES
-echo      9. Update IPSet List
-echo      10. Update Hosts File
-echo      11. Check for Updates
+echo      10. Update IPSet List
+echo      11. Update Hosts File
+echo      12. Check for Updates
 echo.
 echo   :: TOOLS
-echo      12. Run Diagnostics
-echo      13. Run Tests
+echo      13. Run Diagnostics
+echo      14. Run Tests
 echo.
 echo   ----------------------------------------
 echo      0. Exit
 echo.
 
-set /p "menu_choice=   Select option (0-13): "
+set /p "menu_choice=   Select option (0-14): "
 
 if "%menu_choice%"=="1" goto service_install
 if "%menu_choice%"=="2" goto service_remove
 if "%menu_choice%"=="3" goto service_status
 if "%menu_choice%"=="4" goto game_switch
 if "%menu_choice%"=="5" goto ipset_switch
-if "%menu_choice%"=="6" goto check_updates_switch
-if "%menu_choice%"=="7" goto youtube_ws_switch
-if "%menu_choice%"=="8" goto replace_active_fakes
-if "%menu_choice%"=="9" goto ipset_update
-if "%menu_choice%"=="10" goto hosts_update
-if "%menu_choice%"=="11" goto service_check_updates
-if "%menu_choice%"=="12" goto service_diagnostics
-if "%menu_choice%"=="13" goto run_tests
+if "%menu_choice%"=="6" goto app_filter_switch
+if "%menu_choice%"=="7" goto check_updates_switch
+if "%menu_choice%"=="8" goto youtube_ws_switch
+if "%menu_choice%"=="9" goto replace_active_fakes
+if "%menu_choice%"=="10" goto ipset_update
+if "%menu_choice%"=="11" goto hosts_update
+if "%menu_choice%"=="12" goto service_check_updates
+if "%menu_choice%"=="13" goto service_diagnostics
+if "%menu_choice%"=="14" goto run_tests
 if "%menu_choice%"=="0" exit /b
 goto menu
 
@@ -139,8 +145,59 @@ if not exist "%LISTS_PATH%list-general-user.txt" (
 if not exist "%LISTS_PATH%list-exclude-user.txt" (
     echo domain.example.abc>"%LISTS_PATH%list-exclude-user.txt"
 )
+call :sync_app_lists current
+exit /b %errorlevel%
 
-exit /b
+
+:: APP FILTER ==========================
+:sync_app_lists
+set "AppProfiles="
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0utils\app-lists.ps1" -Mode "%~1"
+if "%errorlevel%"=="10" exit /b 0
+if not "%errorlevel%"=="0" exit /b 1
+:: Skip unidentified connections whenever app rules are in use.
+set "AppProfiles=--applist=excluded:@..\lists\list-app-exclude-user.txt --name=AppUnknown --filter-app-status=unknown --new --name=AppExcluded --filter-applist=excluded --new"
+if not exist "%~dp0utils\loaded_apps.enabled" exit /b 0
+set "AppProfiles=%AppProfiles% --applist=apps:@..\lists\list-app-general.txt --applist=apps:@..\lists\list-app-general-user.txt"
+if "%ZAPRET_TEST_CURL%"=="1" set "AppProfiles=%AppProfiles% --applist=apps:curl.exe"
+set "AppProfiles=%AppProfiles% --filter-applist=apps --filter-applist-neg=1 --new"
+exit /b 0
+
+:app_filter_status
+set "AppFilterMode=All apps"
+if exist "%~dp0utils\loaded_apps.enabled" set "AppFilterMode=loaded apps"
+exit /b 0
+
+:app_filter_switch
+cls
+echo   App Filter [!AppFilterMode!]
+echo.
+echo   1. All apps
+echo   2. Loaded apps
+echo   0. Back
+echo.
+set "AppFilterChoice=0"
+set /p "AppFilterChoice=Select option (0-2): "
+if "!AppFilterChoice!"=="0" goto menu
+if "!AppFilterChoice!"=="1" (
+    call :sync_app_lists all
+    if errorlevel 1 goto app_filter_error
+) else if "!AppFilterChoice!"=="2" (
+    call :sync_app_lists loaded
+    if errorlevel 1 goto app_filter_error
+) else (
+    goto app_filter_switch
+)
+echo Restart the strategy or use option 1 to reinstall the service.
+pause
+goto menu
+
+:app_filter_error
+:: Restore filenames for the last saved mode after a partial switch.
+call :sync_app_lists current >nul 2>&1
+echo Could not switch App Filter. Check files and permissions in lists and utils.
+pause
+goto menu
 
 
 :: TCP ENABLE ==========================
@@ -281,6 +338,12 @@ if not defined selectedFile (
 
 :: Parsing args
 call :youtube_ws_status
+call :load_user_lists
+if errorlevel 1 (
+    echo Cannot install: check the app lists.
+    pause
+    goto menu
+)
 set "args=--chdir"
 set "capture=0"
 set QUOTE="
@@ -312,6 +375,7 @@ for /f "usebackq tokens=*" %%a in ("!selectedFile!") do (
         set "line=!line:%%GameFilterUDP%%=%GameFilterUDP%!"
         set "line=!line:%%YoutubeWSOptions%%=%YoutubeWSOptions%!"
         set "line=!line:%%YoutubeWSProfile%%=%YoutubeWSProfile%!"
+        set "line=!line:%%AppProfiles%%=%AppProfiles%!"
         set "args=!args! !line!"
     )
 )

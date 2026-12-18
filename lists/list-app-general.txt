@@ -1,0 +1,15 @@
+# Discord
+discord.exe
+update.exe
+
+# Browsers
+chrome.exe
+msedge.exe
+browser.exe
+opera.exe
+brave.exe
+vivaldi.exe
+firefox.exe
+zen.exe
+waterfox.exe
+floorp.exe

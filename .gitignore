@@ -1,6 +1,12 @@
 /utils/test results
 /utils/game_filter.enabled
 /utils/youtube_ws.enabled
+/utils/all_apps.enabled
+/utils/loaded_apps.enabled
+/lists/list-app-general-user.txt
+/lists/list-app-exclude-user.txt
+/lists/list-app-*.txt.backup
+/lists/list-app-*.txt.previous-*
 /lists/ipset-exclude-user.txt
 /lists/list-general-user.txt
 /lists/list-exclude-user.txt

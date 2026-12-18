@@ -7,7 +7,7 @@ call service.bat status_zapret
 call service.bat check_updates
 call service.bat load_game_filter
 call service.bat load_youtube_ws
-call service.bat load_user_lists
+call service.bat load_user_lists || exit /b 1
 echo:
 
 set "BIN=%~dp0bin\"
@@ -22,6 +22,8 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,2053,2083,2087,2
 --lua-init=@"%LUA%blobs.lua" ^
 --lua-init=@"%LUA%zapret-lib.lua" ^
 --lua-init=@"%LUA%zapret-antidpi.lua" ^
+
+%AppProfiles% ^
 
 --template=i ^
 --ipset-exclude="%LISTS%ipset-exclude.txt" --ipset-exclude="%LISTS%ipset-exclude-user.txt" ^

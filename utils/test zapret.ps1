@@ -728,7 +728,8 @@ try {
     
     # Start config
     Write-Host "  > Starting config..." -ForegroundColor Cyan
-    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$($file.FullName)`"" -WorkingDirectory $targetDir -PassThru -WindowStyle Minimized
+    # Allow the probe only in this test launch, without changing user lists.
+    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/d /c set `"ZAPRET_TEST_CURL=1`" && call `"$($file.FullName)`"" -WorkingDirectory $targetDir -PassThru -WindowStyle Minimized
     
     # Wait init
     if (-not $proc -or -not (Wait-WinwsReady)) {
