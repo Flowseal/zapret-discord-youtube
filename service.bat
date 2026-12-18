@@ -38,17 +38,17 @@ if "%~1"=="load_user_lists" (
 )
 
 if "%1"=="admin" (
-    call :check_command chcp
-    call :check_command find
-    call :check_command findstr
-    call :check_command netsh
+    call :check_command chcp || exit /b 1
+    call :check_command find || exit /b 1
+    call :check_command findstr || exit /b 1
+    call :check_command netsh || exit /b 1
     
     call :load_user_lists
 
     echo Started with admin rights
 ) else (
     call :check_extracted
-    call :check_command powershell
+    call :check_command powershell || exit /b 1
 
     echo Requesting admin rights...
     powershell -NoProfile -Command "Start-Process 'cmd.exe' -ArgumentList '/c \"\"%~f0\" admin\"' -Verb RunAs"
