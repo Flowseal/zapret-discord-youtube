@@ -351,6 +351,20 @@ function Test-ZapretServiceConflict {
     return [bool](Get-Service -Name "zapret" -ErrorAction SilentlyContinue)
 }
 
+function Get-KillerWarning {
+    # Query the driver by name too: it can still be running after the service stops.
+    $running = Get-Service -Name "KfeCoSvc", "Killer Network Service" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Status -eq "Running" } |
+        Select-Object -ExpandProperty Name
+
+    if ($running) {
+        "[WARNING] Intel Killer may interfere with WinDivert and cause all configs to fail."
+        "          Running: $($running -join ', ')"
+        "          Check traffic prioritization in the Killer app and retry."
+        "          https://github.com/Flowseal/zapret-discord-youtube/issues/2512#issuecomment-2821119513"
+    }
+}
+
 # Check Admin
 $currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -401,6 +415,11 @@ if ($hasErrors) {
     Write-Host "Fix the errors above and rerun." -ForegroundColor Yellow
     Wait-AnyKey -message "Press any key to exit..."
     exit 1
+}
+
+$killerWarning = @(Get-KillerWarning)
+foreach ($line in $killerWarning) {
+    Write-Host $line -ForegroundColor Yellow
 }
 
 $dpiTargets = @()
@@ -1008,6 +1027,11 @@ try {
         -TestType $testType -IpsetStatus $testIpsetStatus -TestedConfigCount $testedConfigCount `
         -SelectedConfigCount $batFiles.Count -TargetCount $targetCount
     $resultLines.AddRange([string[]]$reportHeader)
+
+    if ($killerWarning.Count -gt 0) {
+        $resultLines.AddRange([string[]]$killerWarning)
+        [void]$resultLines.Add("")
+    }
 
     if ($failedConfigs.Count -gt 0) {
         [void]$resultLines.Add("=== STRATEGIES THAT FAILED TO START ===")
