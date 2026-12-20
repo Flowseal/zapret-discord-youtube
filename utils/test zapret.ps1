@@ -351,17 +351,29 @@ function Test-ZapretServiceConflict {
     return [bool](Get-Service -Name "zapret" -ErrorAction SilentlyContinue)
 }
 
-function Get-KillerWarning {
-    # Query the driver by name too: it can still be running after the service stops.
-    $running = Get-Service -Name "KfeCoSvc", "Killer Network Service" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Status -eq "Running" } |
-        Select-Object -ExpandProperty Name
+# Add one rule per product using exact Windows service or driver names.
+$serviceConflictRules = @(
+    @{
+        Names = @("KfeCoSvc", "Killer Network Service")
+        Warning = "Intel Killer may interfere with WinDivert and cause all configs to fail."
+        Hint = "Check traffic prioritization in the Killer app and retry."
+        Url = "https://github.com/Flowseal/zapret-discord-youtube/issues/2512#issuecomment-2821119513"
+    }
+)
 
-    if ($running) {
-        "[WARNING] Intel Killer may interfere with WinDivert and cause all configs to fail."
+function Get-ServiceConflictWarning {
+    param([array]$Rules)
+
+    foreach ($rule in $Rules) {
+        $running = Get-Service -Name $rule.Names -ErrorAction SilentlyContinue |
+            Where-Object { $_.Status -eq "Running" } |
+            Select-Object -ExpandProperty Name
+        if (-not $running) { continue }
+
+        "[WARNING] $($rule.Warning)"
         "          Running: $($running -join ', ')"
-        "          Check traffic prioritization in the Killer app and retry."
-        "          https://github.com/Flowseal/zapret-discord-youtube/issues/2512#issuecomment-2821119513"
+        if ($rule.Hint) { "          $($rule.Hint)" }
+        if ($rule.Url) { "          $($rule.Url)" }
     }
 }
 
@@ -417,8 +429,8 @@ if ($hasErrors) {
     exit 1
 }
 
-$killerWarning = @(Get-KillerWarning)
-foreach ($line in $killerWarning) {
+$serviceWarnings = @(Get-ServiceConflictWarning -Rules $serviceConflictRules)
+foreach ($line in $serviceWarnings) {
     Write-Host $line -ForegroundColor Yellow
 }
 
@@ -1028,8 +1040,8 @@ try {
         -SelectedConfigCount $batFiles.Count -TargetCount $targetCount
     $resultLines.AddRange([string[]]$reportHeader)
 
-    if ($killerWarning.Count -gt 0) {
-        $resultLines.AddRange([string[]]$killerWarning)
+    if ($serviceWarnings.Count -gt 0) {
+        $resultLines.AddRange([string[]]$serviceWarnings)
         [void]$resultLines.Add("")
     }
 
