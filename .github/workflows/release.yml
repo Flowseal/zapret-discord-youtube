@@ -37,8 +37,16 @@ jobs:
           sudo apt-get install -y zip tar rar
 
       - name: Prepare release bundle
+        env:
+          TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          NAME="zapret-discord-youtube-${{ github.event.inputs.tag }}"
+          if [[ "$PRERELEASE" == "true" && ! "$TAG" =~ ^[a-zA-Z0-9._+-]+$ ]]; then
+            echo "Invalid pre-release version: $TAG"
+            exit 1
+          fi
+
+          NAME="zapret-discord-youtube-$TAG"
 
           mkdir "$NAME"
 
@@ -47,6 +55,19 @@ jobs:
           cp -r lists "$NAME/"
           cp -r utils "$NAME/"
           cp *.bat "$NAME/"
+
+          if [[ "$PRERELEASE" == "true" ]]; then
+            # Show the tag in the menu and test reports, but check for updates against the stable version.
+            sed -b -i \
+              -e "s/^set \"LOCAL_VERSION=/set \"LOCAL_VERSION=$TAG\"\\r\\nset \"STABLE_VERSION=/" \
+              -e '/^if "%LOCAL_VERSION%"=="%GITHUB_VERSION%"/s/%LOCAL_VERSION%/%STABLE_VERSION%/' \
+              "$NAME/service.bat"
+            if ! grep -Fq "set \"LOCAL_VERSION=$TAG\"" "$NAME/service.bat" ||
+               ! grep -Fq 'if "%STABLE_VERSION%"=="%GITHUB_VERSION%"' "$NAME/service.bat"; then
+              echo "Failed to set the pre-release version in service.bat"
+              exit 1
+            fi
+          fi
 
       - name: Create archives
         run: |
