@@ -236,9 +236,11 @@ function Invoke-DpiSuite {
                 $color = "Red"
             }
 
+            $lineWarned = $false
             if (($upBytes -gt 0) -and ($downBytes -eq 0) -and ($time -ge $TimeoutSeconds) -and ($exit -ne 0)) {
                 $status = "LIKELY_BLOCKED"
                 $color = "Yellow"
+                $lineWarned = $true
                 $warned = $true
             }
 
@@ -252,7 +254,7 @@ function Invoke-DpiSuite {
                 Time      = $time
                 Status    = $status
                 Color     = $color
-                Warned    = $warned
+                Warned    = $lineWarned
             }
         }
 
@@ -279,6 +281,8 @@ function Invoke-DpiSuite {
             Powershell = $powershell
             Handle     = $powershell.BeginInvoke()
             TargetId   = $target.Id
+            Provider   = $target.Provider
+            Country    = $target.Country
         }
     }
 
@@ -328,7 +332,7 @@ function Invoke-DpiSuite {
                 Color      = 'Red'
                 Warned     = $false
             }
-            $results += [PSCustomObject]@{ TargetId = 'UNKNOWN'; Provider = 'UNKNOWN'; Lines = @($failedLine); Warned = $false }
+            $results += [PSCustomObject]@{ TargetId = $rs.TargetId; Provider = $rs.Provider; Country = $rs.Country; Lines = @($failedLine); Warned = $false }
         }
         $rs.Powershell.Dispose()
     }
@@ -838,6 +842,8 @@ try {
             $runspaces += [PSCustomObject]@{
                 Powershell = $ps
                 Handle     = $ps.BeginInvoke()
+                Name       = $target.Name
+                IsUrl      = [bool]$target.Url
             }
         }
 
@@ -864,7 +870,7 @@ try {
                 $targetResults += $rs.Powershell.EndInvoke($rs.Handle)
             } catch {
                 Write-Host "[WARN] EndInvoke failed for a runspace; treating as failure." -ForegroundColor Yellow
-                $targetResults += [PSCustomObject]@{ Name = 'UNKNOWN'; HttpTokens = @('HTTP:ERROR'); PingResult = 'Timeout'; IsUrl = $true }
+                $targetResults += [PSCustomObject]@{ Name = $rs.Name; HttpTokens = @('HTTP:ERROR'); PingResult = 'Timeout'; IsUrl = $rs.IsUrl }
             }
             $rs.Powershell.Dispose()
         }
