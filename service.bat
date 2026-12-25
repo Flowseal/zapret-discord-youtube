@@ -510,14 +510,17 @@ if !errorlevel!==0 (
 echo:
 
 :: OneDrive
-if defined OneDrive (
-    echo %~dp0\ | findstr /I /C:"%OneDrive%\\" > nul
-    if !errorlevel!==0 (
-        call :PrintRed "[X] Zapret is installed in a OneDrive folder"
-        call :PrintRed "If bypass doesn't work, try to move Zapret to another directory, for example in C:\zapret"
-    ) else (
-        call :PrintGreen "OneDrive check passed"
+:: OneDrive points to one account only; personal and work/school folders have their own variables
+set "oneDriveFound=0"
+for %%V in (OneDrive OneDriveConsumer OneDriveCommercial) do (
+    if defined %%V (
+        echo %~dp0\ | findstr /I /C:"!%%V!\\" > nul
+        if !errorlevel!==0 set "oneDriveFound=1"
     )
+)
+if !oneDriveFound!==1 (
+    call :PrintRed "[X] Zapret is installed in a OneDrive folder"
+    call :PrintRed "If bypass doesn't work, try to move Zapret to another directory, for example in C:\zapret"
 ) else (
     call :PrintGreen "OneDrive check passed"
 )
