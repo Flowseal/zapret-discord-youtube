@@ -38,10 +38,10 @@ function Set-IpsetMode {
             Copy-Item $listFile $backupFile -Force
         } else {
             # If none, create empty backup
-            "" | Out-File $backupFile -Encoding UTF8
+            [IO.File]::WriteAllText($backupFile, "")
         }
-        # Make file empty
-        "" | Out-File $listFile -Encoding UTF8
+        # Make file empty (0 bytes): service.bat reads any other content as 'loaded'
+        [IO.File]::WriteAllText($listFile, "")
     } elseif ($mode -eq "restore") {
         if (Test-Path $backupFile) {
             Move-Item $backupFile $listFile -Force
