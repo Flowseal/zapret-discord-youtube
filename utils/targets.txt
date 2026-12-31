@@ -11,6 +11,9 @@
 DiscordMain           = "https://discord.com"
 DiscordGateway        = "https://gateway.discord.gg"
 DiscordCDN            = "https://cdn.discordapp.com"
+DiscordMedia            = "https://media.discordapp.net"
+DiscordExt1            = "https://images-ext-1.discordapp.net"
+DiscordExt2            = "https://images-ext-2.discordapp.net"
 DiscordUpdates        = "https://updates.discord.com"
 
 ### YouTube
