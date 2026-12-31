@@ -59,6 +59,7 @@ microsoftonline.com
 msftconnecttest.com
 msftncsi.com
 live.com
+bing.com
 sharepoint.com
 minecraft.net
 xboxlive.com
